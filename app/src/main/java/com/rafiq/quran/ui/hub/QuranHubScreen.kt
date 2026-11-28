@@ -22,22 +22,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 
 @Composable
-private fun hubCardContainer(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF1C4A3B) else Color(0xFF153D32)
+private fun hubCardContainer(): Color {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (isDark) Color(0xFF1C4A3B) else Color(0xFF153D32)
+}
 
 @Composable
 private fun hubCardContent(): Color =
     if (isSystemInDarkTheme()) Color(0xFFF6F1E5) else Color(0xFFF6F1E5)
 
 @Composable
-private fun hubOutline(): Color =
-    if (isSystemInDarkTheme()) Color(0xFF2E4036) else Color(0xFFD9D0BC)
+private fun hubOutline(): Color {
+    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (isDark) Color(0xFF2E4036) else Color(0xFFD9D0BC)
+}
 
 data class LastReading(val surahName: String, val ayah: Int, val page: Int, val juz: Int)
 data class HubCounts(val surahs: Int, val juz: Int, val pages: Int)
