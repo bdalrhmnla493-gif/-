@@ -2,6 +2,7 @@ package com.rafiq.quran
 
 import android.content.Context
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -103,6 +104,8 @@ import com.rafiq.quran.data.MushafPageMetadata
 import com.rafiq.quran.data.MushafPageRepository
 import com.rafiq.quran.data.QuranSurah
 import com.rafiq.quran.domain.TasbeehCounter
+import com.rafiq.quran.ui.index.SurahIndexItem
+import com.rafiq.quran.ui.index.SurahIndexScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoViewModel
 import com.rafiq.quran.ui.home.HomeAyah
@@ -1224,6 +1227,8 @@ private fun QuranPage(
     var selectedSurah by rememberSaveable { mutableIntStateOf(0) }
     var pendingAyahNumber by rememberSaveable { mutableIntStateOf(savedAyah.coerceAtLeast(1)) }
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSurahIndex by rememberSaveable { mutableStateOf(false) }
+    var returnToSurahIndex by rememberSaveable { mutableStateOf(false) }
     var pageMetadata by remember { mutableStateOf<MushafPageMetadata?>(null) }
     var pageMetadataError by remember { mutableStateOf<String?>(null) }
     var pageMetadataRetryCount by remember { mutableIntStateOf(0) }
@@ -1247,12 +1252,34 @@ private fun QuranPage(
     val allSurahs = surahs ?: emptyList()
     val active = allSurahs.firstOrNull { it.number == selectedSurah }
     val lastSurah = allSurahs.firstOrNull { it.number == savedSurah }
+    val indexItems = remember(allSurahs, pageMetadata) {
+        pageMetadata?.let { readyMetadata ->
+            allSurahs.map { surah ->
+                SurahIndexItem(
+                    number = surah.number,
+                    name = surah.name,
+                    ayahCount = surah.ayahs.size,
+                    isMakki = surah.revelationType == "Meccan",
+                    startPage = MushafPageRepository.findPageNumber(
+                        readyMetadata.pages, surah.number, 1
+                    ),
+                    juz = MushafPageRepository.findJuzNumber(
+                        readyMetadata.juz, surah.number, 1
+                    )
+                )
+            }
+        }.orEmpty()
+    }
 
     fun openReader(surahNumber: Int, ayahNumber: Int = 1, tool: String? = null) {
         selectedSurah = surahNumber.coerceIn(1, 114)
         pendingAyahNumber = ayahNumber.coerceAtLeast(1)
         pendingReaderTool = tool
         savePosition(selectedSurah, pendingAyahNumber)
+    }
+
+    BackHandler(enabled = showSurahIndex && !showSurahInfoDialog) {
+        showSurahIndex = false
     }
 
     if (active != null) {
@@ -1265,6 +1292,10 @@ private fun QuranPage(
                 selectedSurah = 0
                 pendingReaderTool = null
                 onReaderFullScreenChange(false)
+                if (returnToSurahIndex) {
+                    showSurahIndex = true
+                    returnToSurahIndex = false
+                }
             },
             onReaderFullScreenChange = onReaderFullScreenChange,
             onSavePosition = savePosition,
@@ -1316,19 +1347,37 @@ private fun QuranPage(
 
         val readerSurah = savedSurah.takeIf { it in 1..114 } ?: 1
         val readerAyah = savedAyah.coerceAtLeast(1)
-        QuranHubScreen(
-            state = hubState,
-            onContinue = { openReader(readerSurah, readerAyah) },
-            onOpenMushaf = { openReader(readerSurah, readerAyah) },
-            onSearch = { openReader(readerSurah, readerAyah, "search") },
-            onSurahIndex = { openReader(readerSurah, readerAyah, "surahs") },
-            onJuzIndex = { openReader(readerSurah, readerAyah, "juz") },
-            onPageIndex = { openReader(readerSurah, readerAyah, "pages") },
-            onPageBookmarks = { openReader(readerSurah, readerAyah, "bookmarks") },
-            onAyahBookmarks = { openReader(readerSurah, readerAyah, "ayah-bookmarks") },
-            onFavorites = { openReader(readerSurah, readerAyah, "favorites") },
-            onSettings = { openReader(readerSurah, readerAyah, "settings") }
-        )
+        if (showSurahIndex) {
+            SurahIndexScreen(
+                surahs = indexItems,
+                onOpenSurah = { item ->
+                    returnToSurahIndex = true
+                    showSurahIndex = false
+                    openReader(item.number)
+                },
+                onSurahInfo = { item ->
+                    val surah = allSurahs.firstOrNull { it.number == item.number }
+                    if (surah != null && metadata != null) {
+                        surahInfoViewModel.load(surah, metadata)
+                        showSurahInfoDialog = true
+                    }
+                }
+            )
+        } else {
+            QuranHubScreen(
+                state = hubState,
+                onContinue = { openReader(readerSurah, readerAyah) },
+                onOpenMushaf = { openReader(readerSurah, readerAyah) },
+                onSearch = { openReader(readerSurah, readerAyah, "search") },
+                onSurahIndex = { showSurahIndex = true },
+                onJuzIndex = { openReader(readerSurah, readerAyah, "juz") },
+                onPageIndex = { openReader(readerSurah, readerAyah, "pages") },
+                onPageBookmarks = { openReader(readerSurah, readerAyah, "bookmarks") },
+                onAyahBookmarks = { openReader(readerSurah, readerAyah, "ayah-bookmarks") },
+                onFavorites = { openReader(readerSurah, readerAyah, "favorites") },
+                onSettings = { openReader(readerSurah, readerAyah, "settings") }
+            )
+        }
 
         if (showSurahInfoDialog) {
             Dialog(
@@ -1359,6 +1408,8 @@ private fun QuranPage(
                             state = surahInfoViewModel.state,
                             onOpenSurah = { info ->
                                 showSurahInfoDialog = false
+                                returnToSurahIndex = true
+                                showSurahIndex = false
                                 openReader(info.number)
                             },
                             onOpenTafsir = { showTafsirUnavailableDialog = true },
