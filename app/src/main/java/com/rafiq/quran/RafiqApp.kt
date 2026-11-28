@@ -104,6 +104,10 @@ import com.rafiq.quran.data.MushafPageMetadata
 import com.rafiq.quran.data.MushafPageRepository
 import com.rafiq.quran.data.QuranSurah
 import com.rafiq.quran.domain.TasbeehCounter
+import com.rafiq.quran.ui.index.IndexTab
+import com.rafiq.quran.ui.index.JuzIndexItem
+import com.rafiq.quran.ui.index.JuzPageIndexScreen
+import com.rafiq.quran.ui.index.PageIndexItem
 import com.rafiq.quran.ui.index.SurahIndexItem
 import com.rafiq.quran.ui.index.SurahIndexScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoScreen
@@ -1229,6 +1233,9 @@ private fun QuranPage(
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showSurahIndex by rememberSaveable { mutableStateOf(false) }
     var returnToSurahIndex by rememberSaveable { mutableStateOf(false) }
+    var showJuzPageIndex by rememberSaveable { mutableStateOf(false) }
+    var returnToJuzPageIndex by rememberSaveable { mutableStateOf(false) }
+    var initialJuzPageTab by rememberSaveable { mutableStateOf(IndexTab.JUZ) }
     var pageMetadata by remember { mutableStateOf<MushafPageMetadata?>(null) }
     var pageMetadataError by remember { mutableStateOf<String?>(null) }
     var pageMetadataRetryCount by remember { mutableIntStateOf(0) }
@@ -1270,6 +1277,50 @@ private fun QuranPage(
             }
         }.orEmpty()
     }
+    val juzIndexItems = remember(allSurahs, pageMetadata) {
+        pageMetadata?.let { readyMetadata ->
+            readyMetadata.juz.mapNotNull { boundary ->
+                val startSurah = allSurahs.firstOrNull { it.number == boundary.surah }
+                    ?: return@mapNotNull null
+                JuzIndexItem(
+                    number = boundary.index,
+                    startSurahName = startSurah.name,
+                    startAyah = boundary.ayah,
+                    startPage = MushafPageRepository.findPageNumber(
+                        readyMetadata.pages, boundary.surah, boundary.ayah
+                    )
+                )
+            }
+        }.orEmpty()
+    }
+    val pageIndexItems = remember(allSurahs, pageMetadata) {
+        pageMetadata?.let { readyMetadata ->
+            readyMetadata.pages.mapNotNull { boundary ->
+                val startSurah = allSurahs.firstOrNull { it.number == boundary.surah }
+                    ?: return@mapNotNull null
+                PageIndexItem(
+                    number = boundary.page,
+                    surahName = startSurah.name,
+                    juz = MushafPageRepository.findJuzNumber(
+                        readyMetadata.juz, boundary.surah, boundary.ayah
+                    )
+                )
+            }
+        }.orEmpty()
+    }
+    val currentReadingPage = remember(allSurahs, pageMetadata, savedSurah, savedAyah) {
+        val savedSurahData = allSurahs.firstOrNull { it.number == savedSurah }
+        if (pageMetadata != null && savedSurahData != null && savedSurahData.ayahs.isNotEmpty()) {
+            val validSavedAyah = savedAyah.coerceIn(1, savedSurahData.ayahs.size)
+            MushafPageRepository.findPageNumber(
+                requireNotNull(pageMetadata).pages,
+                savedSurahData.number,
+                validSavedAyah
+            )
+        } else {
+            null
+        }
+    }
 
     fun openReader(surahNumber: Int, ayahNumber: Int = 1, tool: String? = null) {
         selectedSurah = surahNumber.coerceIn(1, 114)
@@ -1278,8 +1329,11 @@ private fun QuranPage(
         savePosition(selectedSurah, pendingAyahNumber)
     }
 
-    BackHandler(enabled = showSurahIndex && !showSurahInfoDialog) {
+    BackHandler(
+        enabled = (showSurahIndex || showJuzPageIndex) && !showSurahInfoDialog
+    ) {
         showSurahIndex = false
+        showJuzPageIndex = false
     }
 
     if (active != null) {
@@ -1295,6 +1349,10 @@ private fun QuranPage(
                 if (returnToSurahIndex) {
                     showSurahIndex = true
                     returnToSurahIndex = false
+                }
+                if (returnToJuzPageIndex) {
+                    showJuzPageIndex = true
+                    returnToJuzPageIndex = false
                 }
             },
             onReaderFullScreenChange = onReaderFullScreenChange,
@@ -1363,6 +1421,29 @@ private fun QuranPage(
                     }
                 }
             )
+        } else if (showJuzPageIndex) {
+            JuzPageIndexScreen(
+                juzList = juzIndexItems,
+                pages = pageIndexItems,
+                currentPage = currentReadingPage,
+                initialTab = initialJuzPageTab,
+                onOpenJuz = { item ->
+                    val boundary = metadata?.juz?.firstOrNull { it.index == item.number }
+                    if (boundary != null) {
+                        returnToJuzPageIndex = true
+                        showJuzPageIndex = false
+                        openReader(boundary.surah, boundary.ayah)
+                    }
+                },
+                onOpenPage = { pageNumber ->
+                    val boundary = metadata?.pages?.firstOrNull { it.page == pageNumber }
+                    if (boundary != null) {
+                        returnToJuzPageIndex = true
+                        showJuzPageIndex = false
+                        openReader(boundary.surah, boundary.ayah)
+                    }
+                }
+            )
         } else {
             QuranHubScreen(
                 state = hubState,
@@ -1370,8 +1451,14 @@ private fun QuranPage(
                 onOpenMushaf = { openReader(readerSurah, readerAyah) },
                 onSearch = { openReader(readerSurah, readerAyah, "search") },
                 onSurahIndex = { showSurahIndex = true },
-                onJuzIndex = { openReader(readerSurah, readerAyah, "juz") },
-                onPageIndex = { openReader(readerSurah, readerAyah, "pages") },
+                onJuzIndex = {
+                    initialJuzPageTab = IndexTab.JUZ
+                    showJuzPageIndex = true
+                },
+                onPageIndex = {
+                    initialJuzPageTab = IndexTab.PAGES
+                    showJuzPageIndex = true
+                },
                 onPageBookmarks = { openReader(readerSurah, readerAyah, "bookmarks") },
                 onAyahBookmarks = { openReader(readerSurah, readerAyah, "ayah-bookmarks") },
                 onFavorites = { openReader(readerSurah, readerAyah, "favorites") },
