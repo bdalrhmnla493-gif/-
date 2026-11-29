@@ -1,6 +1,9 @@
 package com.rafiq.quran
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
@@ -103,6 +106,13 @@ import com.rafiq.quran.data.QuranRepository
 import com.rafiq.quran.data.QuranSearch
 import com.rafiq.quran.data.MushafPageMetadata
 import com.rafiq.quran.data.MushafPageRepository
+import com.rafiq.quran.data.MushafBookmarkRepository
+import com.rafiq.quran.data.MushafNamedPageBookmark
+import com.rafiq.quran.data.MushafNamedPageBookmarkRepository
+import com.rafiq.quran.data.QuranAyahBookmarkRepository
+import com.rafiq.quran.data.QuranFavoriteRepository
+import com.rafiq.quran.data.QuranFavoriteNote
+import com.rafiq.quran.data.QuranFavoriteNoteRepository
 import com.rafiq.quran.data.QuranSurah
 import com.rafiq.quran.domain.TasbeehCounter
 import com.rafiq.quran.ui.index.IndexTab
@@ -111,6 +121,10 @@ import com.rafiq.quran.ui.index.JuzPageIndexScreen
 import com.rafiq.quran.ui.index.PageIndexItem
 import com.rafiq.quran.ui.index.SurahIndexItem
 import com.rafiq.quran.ui.index.SurahIndexScreen
+import com.rafiq.quran.ui.bookmarks.BookmarkUiItem
+import com.rafiq.quran.ui.bookmarks.BookmarksScreen
+import com.rafiq.quran.ui.favorites.FavoriteUiItem
+import com.rafiq.quran.ui.favorites.FavoritesScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoViewModel
 import com.rafiq.quran.ui.search.QuranSearchScreen
@@ -1233,6 +1247,8 @@ private fun QuranPage(
     savePosition: (Int, Int) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val bookmarkPreferences by context.mushafBookmarkStore.data.collectAsState(initial = emptyPreferences())
     var selectedSurah by rememberSaveable { mutableIntStateOf(0) }
     var pendingAyahNumber by rememberSaveable { mutableIntStateOf(savedAyah.coerceAtLeast(1)) }
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1242,6 +1258,10 @@ private fun QuranPage(
     var returnToSurahIndex by rememberSaveable { mutableStateOf(false) }
     var showJuzPageIndex by rememberSaveable { mutableStateOf(false) }
     var returnToJuzPageIndex by rememberSaveable { mutableStateOf(false) }
+    var bookmarkRoute by rememberSaveable { mutableStateOf<String?>(null) }
+    var returnToBookmarks by rememberSaveable { mutableStateOf<String?>(null) }
+    var showFavorites by rememberSaveable { mutableStateOf(false) }
+    var returnToFavorites by rememberSaveable { mutableStateOf(false) }
     var initialJuzPageTab by rememberSaveable { mutableStateOf(IndexTab.JUZ) }
     var pageMetadata by remember { mutableStateOf<MushafPageMetadata?>(null) }
     var pageMetadataError by remember { mutableStateOf<String?>(null) }
@@ -1264,6 +1284,30 @@ private fun QuranPage(
     }
 
     val allSurahs = surahs ?: emptyList()
+    val pageBookmarkKeys = bookmarkPreferences[MushafBookmarkedPagesKey] ?: emptySet()
+    val namedPageBookmarkKeys = bookmarkPreferences[MushafNamedBookmarksKey] ?: emptySet()
+    val ayahBookmarkKeys = bookmarkPreferences[AyahBookmarksKey] ?: emptySet()
+    val favoriteAyahKeys = bookmarkPreferences[FavoriteAyahsKey] ?: emptySet()
+    val favoriteNoteKeys = bookmarkPreferences[FavoriteAyahNotesKey] ?: emptySet()
+
+    val namedPageBookmarkRecords = remember(namedPageBookmarkKeys) {
+        MushafNamedPageBookmarkRepository.decode(namedPageBookmarkKeys)
+    }
+    val ayahBookmarkRecords = remember(ayahBookmarkKeys) {
+        com.rafiq.quran.data.QuranAyahBookmarkRepository.decode(ayahBookmarkKeys)
+    }
+    val favoriteAyahRecords = remember(favoriteAyahKeys) {
+        QuranFavoriteRepository.decode(favoriteAyahKeys)
+    }
+    val favoriteNoteRecords = remember(favoriteNoteKeys) {
+        QuranFavoriteNoteRepository.decode(favoriteNoteKeys)
+    }
+
+    fun colorArgb(colorHex: String): Long? =
+        runCatching {
+            android.graphics.Color.parseColor(colorHex).toLong() and 0xFFFFFFFFL
+        }.getOrNull()
+
     val active = allSurahs.firstOrNull { it.number == selectedSurah }
     val lastSurah = allSurahs.firstOrNull { it.number == savedSurah }
     val indexItems = remember(allSurahs, pageMetadata) {
@@ -1329,6 +1373,123 @@ private fun QuranPage(
         }
     }
 
+    fun pageBookmarkSubtitle(pageNumber: Int): String {
+        val boundary = pageMetadata?.pages?.firstOrNull { it.page == pageNumber }
+            ?: return "الصفحة $pageNumber"
+        val surahName = allSurahs.firstOrNull { it.number == boundary.surah }?.name
+            ?: boundary.surah.toString()
+        val juz = pageMetadata?.let {
+            MushafPageRepository.findJuzNumber(it.juz, boundary.surah, boundary.ayah)
+        }
+        return "الصفحة $pageNumber • سورة $surahName • الآية ${boundary.ayah}" +
+            (juz?.let { " • الجزء $it" } ?: "")
+    }
+
+    fun pageNumberFromBookmarkId(id: String): Int? = when {
+        id.startsWith("named-page:") ->
+            id.removePrefix("named-page:").substringBefore(':').toIntOrNull()
+        id.startsWith("legacy-page:") ->
+            id.removePrefix("legacy-page:").toIntOrNull()
+        else -> null
+    }
+
+    val pageBookmarkItems = remember(
+        pageBookmarkKeys, namedPageBookmarkRecords, allSurahs, pageMetadata
+    ) {
+        val namedPages = namedPageBookmarkRecords.map { it.pageNumber }.toSet()
+        buildList {
+            namedPageBookmarkRecords.forEach { bookmark ->
+                add(
+                    BookmarkUiItem(
+                        id = "named-page:${bookmark.pageNumber}:${bookmark.id}",
+                        name = bookmark.label,
+                        subtitle = pageBookmarkSubtitle(bookmark.pageNumber),
+                        colorArgb = colorArgb(bookmark.colorHex),
+                        colorLabel = null,
+                        createdAt = bookmark.createdAtMillis
+                    )
+                )
+            }
+            (MushafBookmarkRepository.decode(pageBookmarkKeys) - namedPages)
+                .sortedDescending()
+                .forEach { pageNumber ->
+                    add(
+                        BookmarkUiItem(
+                            id = "legacy-page:$pageNumber",
+                            name = "صفحة $pageNumber",
+                            subtitle = pageBookmarkSubtitle(pageNumber),
+                            colorArgb = null,
+                            colorLabel = null,
+                            createdAt = 0L
+                        )
+                    )
+                }
+        }
+    }
+
+    val ayahBookmarkItems = remember(
+        ayahBookmarkKeys, allSurahs, pageMetadata
+    ) {
+        ayahBookmarkRecords.mapNotNull { bookmark ->
+            val surah = allSurahs.firstOrNull { it.number == bookmark.surahNumber }
+                ?: return@mapNotNull null
+            val ayah = surah.ayahs.firstOrNull { it.number == bookmark.ayahNumber }
+                ?: return@mapNotNull null
+            val page = pageMetadata?.let {
+                MushafPageRepository.findPageNumber(it.pages, bookmark.surahNumber, bookmark.ayahNumber)
+            }
+            val juz = pageMetadata?.let {
+                MushafPageRepository.findJuzNumber(it.juz, bookmark.surahNumber, bookmark.ayahNumber)
+            }
+            val subtitle = buildList {
+                add("سورة ${surah.name} • الآية ${ayah.number}")
+                page?.let { add("الصفحة $it") }
+                juz?.let { add("الجزء $it") }
+            }.joinToString(" • ")
+            BookmarkUiItem(
+                id = "ayah:${bookmark.id}",
+                name = bookmark.label,
+                subtitle = subtitle,
+                colorArgb = colorArgb(bookmark.colorHex),
+                colorLabel = null,
+                createdAt = bookmark.createdAtMillis
+            )
+        }
+    }
+
+    val favoriteUiItems = remember(
+        favoriteAyahKeys, favoriteNoteKeys, allSurahs, pageMetadata
+    ) {
+        val notesByReference = favoriteNoteRecords.associateBy {
+            it.surahNumber to it.ayahNumber
+        }
+        favoriteAyahRecords.mapNotNull { reference ->
+            val surah = allSurahs.firstOrNull { it.number == reference.surahNumber }
+                ?: return@mapNotNull null
+            val ayah = surah.ayahs.firstOrNull { it.number == reference.ayahNumber }
+                ?: return@mapNotNull null
+            val note = notesByReference[reference.surahNumber to reference.ayahNumber]
+            val page = pageMetadata?.let {
+                MushafPageRepository.findPageNumber(it.pages, reference.surahNumber, reference.ayahNumber)
+            }
+            val juz = pageMetadata?.let {
+                MushafPageRepository.findJuzNumber(it.juz, reference.surahNumber, reference.ayahNumber)
+            }
+            FavoriteUiItem(
+                id = "${reference.surahNumber}:${reference.ayahNumber}",
+                reference = "سورة ${surah.name} : رقم الآية ${ayah.number}",
+                location = listOfNotNull(
+                    page?.let { "الصفحة $it" },
+                    juz?.let { "الجزء $it" }
+                ).joinToString(" • "),
+                ayahText = ayah.text,
+                note = note?.note.orEmpty(),
+                colorArgb = note?.let { colorArgb(it.colorHex) },
+                createdAt = note?.updatedAtMillis ?: 0L
+            )
+        }.sortedByDescending { it.createdAt }
+    }
+
     fun openReader(surahNumber: Int, ayahNumber: Int = 1, tool: String? = null) {
         selectedSurah = surahNumber.coerceIn(1, 114)
         pendingAyahNumber = ayahNumber.coerceAtLeast(1)
@@ -1337,13 +1498,17 @@ private fun QuranPage(
     }
 
     BackHandler(
-        enabled = (showSearch || showSurahIndex || showJuzPageIndex) && !showSurahInfoDialog
+        enabled = (
+            showSearch || showSurahIndex || showJuzPageIndex ||
+                bookmarkRoute != null || showFavorites
+            ) && !showSurahInfoDialog
     ) {
-        if (showSearch) {
-            showSearch = false
-        } else {
-            showSurahIndex = false
-            showJuzPageIndex = false
+        when {
+            showSearch -> showSearch = false
+            showSurahIndex -> showSurahIndex = false
+            showJuzPageIndex -> showJuzPageIndex = false
+            bookmarkRoute != null -> bookmarkRoute = null
+            showFavorites -> showFavorites = false
         }
     }
 
@@ -1368,6 +1533,14 @@ private fun QuranPage(
                 if (returnToJuzPageIndex) {
                     showJuzPageIndex = true
                     returnToJuzPageIndex = false
+                }
+                if (returnToBookmarks != null) {
+                    bookmarkRoute = returnToBookmarks
+                    returnToBookmarks = null
+                }
+                if (returnToFavorites) {
+                    showFavorites = true
+                    returnToFavorites = false
                 }
             },
             onReaderFullScreenChange = onReaderFullScreenChange,
@@ -1528,6 +1701,202 @@ private fun QuranPage(
                     }
                 }
             )
+        } else if (bookmarkRoute != null) {
+            val isPageBookmarks = bookmarkRoute == "pages"
+            BookmarksScreen(
+                title = if (isPageBookmarks) "علامات الصفحات" else "علامات الآيات",
+                items = if (isPageBookmarks) pageBookmarkItems else ayahBookmarkItems,
+                onOpen = { item ->
+                    if (isPageBookmarks) {
+                        val pageNumber = pageNumberFromBookmarkId(item.id)
+                        val boundary = pageNumber?.let { number ->
+                            pageMetadata?.pages?.firstOrNull { it.page == number }
+                        }
+                        if (boundary != null) {
+                            returnToBookmarks = bookmarkRoute
+                            bookmarkRoute = null
+                            openReader(boundary.surah, boundary.ayah)
+                        }
+                    } else {
+                        val bookmarkId = item.id.removePrefix("ayah:")
+                        val bookmark = ayahBookmarkRecords.firstOrNull { it.id == bookmarkId }
+                        if (bookmark != null) {
+                            returnToBookmarks = bookmarkRoute
+                            bookmarkRoute = null
+                            openReader(bookmark.surahNumber, bookmark.ayahNumber)
+                        }
+                    }
+                },
+                onRename = { item, newName ->
+                    val label = newName.trim().take(80)
+                    if (label.isNotEmpty()) {
+                        if (isPageBookmarks) {
+                            val pageNumber = pageNumberFromBookmarkId(item.id)
+                            if (pageNumber != null) {
+                                scope.launch {
+                                    context.mushafBookmarkStore.edit { values ->
+                                        val stored = values[MushafNamedBookmarksKey] ?: emptySet()
+                                        val records = MushafNamedPageBookmarkRepository.decode(stored)
+                                        val recordId = if (item.id.startsWith("named-page:")) {
+                                            item.id.substringAfter("named-page:${pageNumber}:")
+                                        } else null
+                                        val current = records.firstOrNull {
+                                            it.pageNumber == pageNumber &&
+                                                (recordId == null || it.id == recordId)
+                                        }
+                                        if (current != null) {
+                                            values[MushafNamedBookmarksKey] =
+                                                MushafNamedPageBookmarkRepository.add(
+                                                    stored, current.copy(label = label)
+                                                )
+                                        } else if (item.id.startsWith("legacy-page:")) {
+                                            val legacyKeys = values[MushafBookmarkedPagesKey] ?: emptySet()
+                                            if (MushafBookmarkRepository.decode(legacyKeys).contains(pageNumber)) {
+                                                val migrated = MushafNamedPageBookmark(
+                                                    id = "legacy-page-$pageNumber",
+                                                    pageNumber = pageNumber,
+                                                    label = label,
+                                                    colorHex = "#B99A60",
+                                                    createdAtMillis = System.currentTimeMillis()
+                                                )
+                                                values[MushafNamedBookmarksKey] =
+                                                    MushafNamedPageBookmarkRepository.add(stored, migrated)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            val bookmarkId = item.id.removePrefix("ayah:")
+                            val bookmark = ayahBookmarkRecords.firstOrNull { it.id == bookmarkId }
+                            if (bookmark != null) {
+                                scope.launch {
+                                    context.mushafBookmarkStore.edit { values ->
+                                        val stored = values[AyahBookmarksKey] ?: emptySet()
+                                        val current = QuranAyahBookmarkRepository.decode(stored)
+                                            .firstOrNull { it.id == bookmarkId }
+                                        if (current != null) {
+                                            values[AyahBookmarksKey] = QuranAyahBookmarkRepository.add(
+                                                stored, current.copy(label = label)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                onDelete = { item ->
+                    if (isPageBookmarks) {
+                        val pageNumber = pageNumberFromBookmarkId(item.id)
+                        if (pageNumber != null) {
+                            scope.launch {
+                                context.mushafBookmarkStore.edit { values ->
+                                    val named = values[MushafNamedBookmarksKey] ?: emptySet()
+                                    values[MushafNamedBookmarksKey] =
+                                        MushafNamedPageBookmarkRepository.removePage(named, pageNumber)
+                                    val legacy = values[MushafBookmarkedPagesKey] ?: emptySet()
+                                    values[MushafBookmarkedPagesKey] =
+                                        legacy.filterNot { it.toIntOrNull() == pageNumber }.toSet()
+                                }
+                            }
+                        }
+                    } else {
+                        val bookmarkId = item.id.removePrefix("ayah:")
+                        scope.launch {
+                            context.mushafBookmarkStore.edit { values ->
+                                val stored = values[AyahBookmarksKey] ?: emptySet()
+                                values[AyahBookmarksKey] =
+                                    QuranAyahBookmarkRepository.remove(stored, bookmarkId)
+                            }
+                        }
+                    }
+                },
+                onBack = { bookmarkRoute = null }
+            )
+        } else if (showFavorites) {
+            FavoritesScreen(
+                items = favoriteUiItems,
+                onOpen = { item ->
+                    val parts = item.id.split(':', limit = 2)
+                    val surahNumber = parts.getOrNull(0)?.toIntOrNull()
+                    val ayahNumber = parts.getOrNull(1)?.toIntOrNull()
+                    if (surahNumber != null && ayahNumber != null) {
+                        returnToFavorites = true
+                        showFavorites = false
+                        openReader(surahNumber, ayahNumber)
+                    }
+                },
+                onSaveNote = { item, noteText ->
+                    val savedNote = noteText.trim().take(500)
+                    val parts = item.id.split(':', limit = 2)
+                    val surahNumber = parts.getOrNull(0)?.toIntOrNull()
+                    val ayahNumber = parts.getOrNull(1)?.toIntOrNull()
+                    if (surahNumber != null && ayahNumber != null) {
+                        scope.launch {
+                            context.mushafBookmarkStore.edit { values ->
+                                val stored = values[FavoriteAyahNotesKey] ?: emptySet()
+                                val current = QuranFavoriteNoteRepository.decode(stored)
+                                    .firstOrNull {
+                                        it.surahNumber == surahNumber && it.ayahNumber == ayahNumber
+                                    }
+                                values[FavoriteAyahNotesKey] = if (savedNote.isBlank()) {
+                                    QuranFavoriteNoteRepository.remove(stored, surahNumber, ayahNumber)
+                                } else {
+                                    QuranFavoriteNoteRepository.upsert(
+                                        stored,
+                                        QuranFavoriteNote(
+                                            surahNumber = surahNumber,
+                                            ayahNumber = ayahNumber,
+                                            note = savedNote,
+                                            colorHex = current?.colorHex ?: "#B99A60",
+                                            updatedAtMillis = System.currentTimeMillis()
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                onDelete = { item ->
+                    val parts = item.id.split(':', limit = 2)
+                    val surahNumber = parts.getOrNull(0)?.toIntOrNull()
+                    val ayahNumber = parts.getOrNull(1)?.toIntOrNull()
+                    if (surahNumber != null && ayahNumber != null) {
+                        scope.launch {
+                            context.mushafBookmarkStore.edit { values ->
+                                val storedFavorites = values[FavoriteAyahsKey] ?: emptySet()
+                                val exists = QuranFavoriteRepository.decode(storedFavorites).any {
+                                    it.surahNumber == surahNumber && it.ayahNumber == ayahNumber
+                                }
+                                if (exists) {
+                                    values[FavoriteAyahsKey] = QuranFavoriteRepository.toggle(
+                                        storedFavorites, surahNumber, ayahNumber
+                                    )
+                                    val storedNotes = values[FavoriteAyahNotesKey] ?: emptySet()
+                                    values[FavoriteAyahNotesKey] = QuranFavoriteNoteRepository.remove(
+                                        storedNotes, surahNumber, ayahNumber
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                onCopy = { item ->
+                    val text = "${item.reference}\n${item.ayahText}"
+                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    clipboard?.setPrimaryClip(ClipData.newPlainText(item.reference, text))
+                },
+                onShare = { item ->
+                    val text = "${item.reference}\n${item.ayahText}"
+                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_TEXT, text)
+                    }
+                    context.startActivity(Intent.createChooser(sendIntent, "مشاركة الآية"))
+                },
+                onBack = { showFavorites = false }
+            )
         } else {
             QuranHubScreen(
                 state = hubState,
@@ -1543,9 +1912,9 @@ private fun QuranPage(
                     initialJuzPageTab = IndexTab.PAGES
                     showJuzPageIndex = true
                 },
-                onPageBookmarks = { openReader(readerSurah, readerAyah, "bookmarks") },
-                onAyahBookmarks = { openReader(readerSurah, readerAyah, "ayah-bookmarks") },
-                onFavorites = { openReader(readerSurah, readerAyah, "favorites") },
+                onPageBookmarks = { bookmarkRoute = "pages" },
+                onAyahBookmarks = { bookmarkRoute = "ayah" },
+                onFavorites = { showFavorites = true },
                 onSettings = { openReader(readerSurah, readerAyah, "settings") }
             )
         }
