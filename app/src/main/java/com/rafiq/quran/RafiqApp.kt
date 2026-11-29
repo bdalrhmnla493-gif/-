@@ -100,6 +100,7 @@ import com.rafiq.quran.data.CurrentWeather
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerWeatherRepository
 import com.rafiq.quran.data.QuranRepository
+import com.rafiq.quran.data.QuranSearch
 import com.rafiq.quran.data.MushafPageMetadata
 import com.rafiq.quran.data.MushafPageRepository
 import com.rafiq.quran.data.QuranSurah
@@ -112,6 +113,10 @@ import com.rafiq.quran.ui.index.SurahIndexItem
 import com.rafiq.quran.ui.index.SurahIndexScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoScreen
 import com.rafiq.quran.ui.surahinfo.SurahInfoViewModel
+import com.rafiq.quran.ui.search.QuranSearchScreen
+import com.rafiq.quran.ui.search.SearchResultItem
+import com.rafiq.quran.ui.search.SearchViewModel
+import com.rafiq.quran.ui.search.SearchViewModelFactory
 import com.rafiq.quran.ui.home.HomeAyah
 import com.rafiq.quran.ui.home.HomeHubScreen
 import com.rafiq.quran.ui.home.HomeLastRead
@@ -1232,6 +1237,8 @@ private fun QuranPage(
     var pendingAyahNumber by rememberSaveable { mutableIntStateOf(savedAyah.coerceAtLeast(1)) }
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showSurahIndex by rememberSaveable { mutableStateOf(false) }
+    var showSearch by rememberSaveable { mutableStateOf(false) }
+    var returnToSearch by rememberSaveable { mutableStateOf(false) }
     var returnToSurahIndex by rememberSaveable { mutableStateOf(false) }
     var showJuzPageIndex by rememberSaveable { mutableStateOf(false) }
     var returnToJuzPageIndex by rememberSaveable { mutableStateOf(false) }
@@ -1330,10 +1337,14 @@ private fun QuranPage(
     }
 
     BackHandler(
-        enabled = (showSurahIndex || showJuzPageIndex) && !showSurahInfoDialog
+        enabled = (showSearch || showSurahIndex || showJuzPageIndex) && !showSurahInfoDialog
     ) {
-        showSurahIndex = false
-        showJuzPageIndex = false
+        if (showSearch) {
+            showSearch = false
+        } else {
+            showSurahIndex = false
+            showJuzPageIndex = false
+        }
     }
 
     if (active != null) {
@@ -1346,6 +1357,10 @@ private fun QuranPage(
                 selectedSurah = 0
                 pendingReaderTool = null
                 onReaderFullScreenChange(false)
+                if (returnToSearch) {
+                    showSearch = true
+                    returnToSearch = false
+                }
                 if (returnToSurahIndex) {
                     showSurahIndex = true
                     returnToSurahIndex = false
@@ -1405,7 +1420,76 @@ private fun QuranPage(
 
         val readerSurah = savedSurah.takeIf { it in 1..114 } ?: 1
         val readerAyah = savedAyah.coerceAtLeast(1)
-        if (showSurahIndex) {
+        if (showSearch && (allSurahs.isEmpty() || metadata == null)) {
+            Column(
+                modifier = Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (error != null || pageMetadataError != null) {
+                    Text(
+                        error ?: pageMetadataError.orEmpty(),
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    TextButton(onClick = {
+                        showSearch = false
+                        retry()
+                        pageMetadataRetryCount++
+                    }) {
+                        Text("إعادة المحاولة")
+                    }
+                } else {
+                    CircularProgressIndicator()
+                    Spacer(Modifier.height(12.dp))
+                    Text("جاري تجهيز بيانات البحث...")
+                }
+                TextButton(onClick = { showSearch = false }) {
+                    Text("العودة إلى مركز القرآن")
+                }
+            }
+        } else if (showSearch) {
+            val searchMetadata = requireNotNull(metadata)
+            val searchFactory = remember(allSurahs, searchMetadata) {
+                SearchViewModelFactory { searchQuery ->
+                    QuranSearch.search(allSurahs, searchQuery).map { result ->
+                        val resultSurah = allSurahs.firstOrNull {
+                            it.number == result.surahNumber
+                        }
+                        SearchResultItem(
+                            surahNumber = result.surahNumber,
+                            surahName = resultSurah?.name ?: result.surahName,
+                            ayah = result.ayahNumber,
+                            page = MushafPageRepository.findPageNumber(
+                                searchMetadata.pages,
+                                result.surahNumber,
+                                result.ayahNumber
+                            ),
+                            juz = MushafPageRepository.findJuzNumber(
+                                searchMetadata.juz,
+                                result.surahNumber,
+                                result.ayahNumber
+                            ),
+                            ayahText = result.text
+                        )
+                    }
+                }
+            }
+            val searchViewModel: SearchViewModel = viewModel(factory = searchFactory)
+            QuranSearchScreen(
+                query = searchViewModel.query,
+                state = searchViewModel.state,
+                selectedIndex = searchViewModel.selectedIndex,
+                onQueryChange = searchViewModel::onQueryChange,
+                onClear = searchViewModel::clear,
+                onSelect = searchViewModel::select,
+                onOpenResult = { result ->
+                    returnToSearch = true
+                    showSearch = false
+                    openReader(result.surahNumber, result.ayah)
+                },
+                onBack = { showSearch = false }
+            )
+        } else if (showSurahIndex) {
             SurahIndexScreen(
                 surahs = indexItems,
                 onOpenSurah = { item ->
@@ -1449,7 +1533,7 @@ private fun QuranPage(
                 state = hubState,
                 onContinue = { openReader(readerSurah, readerAyah) },
                 onOpenMushaf = { openReader(readerSurah, readerAyah) },
-                onSearch = { openReader(readerSurah, readerAyah, "search") },
+                onSearch = { showSearch = true },
                 onSurahIndex = { showSurahIndex = true },
                 onJuzIndex = {
                     initialJuzPageTab = IndexTab.JUZ
