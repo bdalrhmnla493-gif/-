@@ -120,12 +120,12 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val Context.mushafBookmarkStore by preferencesDataStore(name = "rafiq_mushaf_bookmarks")
-private val MushafBookmarkedPagesKey = stringSetPreferencesKey("bookmarked_pages")
-private val MushafNamedBookmarksKey = stringSetPreferencesKey("named_page_bookmarks")
-private val FavoriteAyahsKey = stringSetPreferencesKey("favorite_ayahs")
-private val FavoriteAyahNotesKey = stringSetPreferencesKey("favorite_ayah_notes")
-private val AyahBookmarksKey = stringSetPreferencesKey("ayah_bookmarks")
+internal val Context.mushafBookmarkStore by preferencesDataStore(name = "rafiq_mushaf_bookmarks")
+internal val MushafBookmarkedPagesKey = stringSetPreferencesKey("bookmarked_pages")
+internal val MushafNamedBookmarksKey = stringSetPreferencesKey("named_page_bookmarks")
+internal val FavoriteAyahsKey = stringSetPreferencesKey("favorite_ayahs")
+internal val FavoriteAyahNotesKey = stringSetPreferencesKey("favorite_ayah_notes")
+internal val AyahBookmarksKey = stringSetPreferencesKey("ayah_bookmarks")
 private val AutoFlipSecondsKey = intPreferencesKey("auto_flip_seconds")
 private val AutoFlipDirectionKey = intPreferencesKey("auto_flip_direction")
 private val ReaderThemeKey = stringPreferencesKey("reader_theme")
