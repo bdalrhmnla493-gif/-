@@ -57,7 +57,7 @@ fun FavoritesScreen(
                 .sortedByDescending { it.createdAt }
         }
 
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -83,7 +83,7 @@ fun FavoritesScreen(
             )
 
             if (shown.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text(
                         if (items.isEmpty()) "لا توجد آيات مفضلة بعد" else "لا توجد نتائج",
                         color = p.muted
@@ -91,6 +91,7 @@ fun FavoritesScreen(
                 }
             } else {
                 LazyColumn(
+                    modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
@@ -108,9 +109,23 @@ fun FavoritesScreen(
                                     f.colorArgb?.let {
                                         Box(Modifier.size(12.dp).clip(CircleShape).background(Color(it)))
                                     }
-                                    Text(f.reference, style = MaterialTheme.typography.titleSmall,
-                                        color = p.gold, modifier = Modifier.weight(1f))
-                                    Text(f.location, style = MaterialTheme.typography.labelMedium, color = p.muted)
+                                    Text(
+                                        f.reference,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = p.gold,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (f.location.isNotBlank()) {
+                                    Text(
+                                        f.location,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = p.muted,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
                                 }
                                 Text(
                                     f.ayahText,

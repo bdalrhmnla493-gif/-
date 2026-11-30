@@ -1,6 +1,9 @@
 package com.rafiq.quran.ui.surahinfo
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -11,6 +14,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.rafiq.quran.ui.theme.QuranPalette
+import com.rafiq.quran.ui.theme.quranPalette
 
 // الحقول الأساسية تأتي من بيانات المشروع (mushaf-page-metadata.json / QuranRepository).
 // الحقول الاختيارية (ترتيب النزول، سبب التسمية، النبذة) تُعرض فقط إذا توفر لها مصدر موثق،
@@ -41,12 +46,13 @@ fun SurahInfoScreen(
     onOpenTafsir: (SurahInfo) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val p = quranPalette()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         when (state) {
-            SurahInfoState.Loading -> Box(modifier.fillMaxSize(), Alignment.Center) {
-                CircularProgressIndicator()
+            SurahInfoState.Loading -> Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), Alignment.Center) {
+                CircularProgressIndicator(color = p.gold)
             }
-            is SurahInfoState.Error -> Box(modifier.fillMaxSize(), Alignment.Center) {
+            is SurahInfoState.Error -> Box(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), Alignment.Center) {
                 Text(state.message, color = MaterialTheme.colorScheme.error)
             }
             is SurahInfoState.Ready -> InfoContent(state.info, onOpenSurah, onOpenTafsir, modifier)
@@ -61,63 +67,86 @@ private fun InfoContent(
     onOpenTafsir: (SurahInfo) -> Unit,
     modifier: Modifier
 ) {
+    val p = quranPalette()
     Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Text("سورة ${info.name}", style = MaterialTheme.typography.headlineSmall)
+        Text("سورة ${info.name}", style = MaterialTheme.typography.headlineSmall, color = p.text)
 
-        OutlinedCard(Modifier.fillMaxWidth()) {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = p.card,
+            border = BorderStroke(1.dp, p.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                InfoRow("رقم السورة", info.number.toString())
-                InfoRow("عدد الآيات", info.ayahCount.toString())
-                InfoRow("النوع", if (info.isMakki) "مكية" else "مدنية")
-                InfoRow("صفحة البداية", info.startPage.toString())
-                InfoRow("الجزء", info.startJuz.toString())
-                info.revelationOrder?.let { InfoRow("ترتيب النزول", it.toString()) }
+                InfoRow("رقم السورة", info.number.toString(), p)
+                InfoRow("عدد الآيات", info.ayahCount.toString(), p)
+                InfoRow("النوع", if (info.isMakki) "مكية" else "مدنية", p)
+                InfoRow("صفحة البداية", info.startPage.toString(), p)
+                InfoRow("الجزء", info.startJuz.toString(), p)
+                info.revelationOrder?.let { InfoRow("ترتيب النزول", it.toString(), p) }
             }
         }
 
         info.nameReason?.takeIf { it.isNotBlank() }?.let {
-            InfoSection("سبب التسمية", it, info.sourceName)
+            InfoSection("سبب التسمية", it, info.sourceName, p)
         }
         info.summary?.takeIf { it.isNotBlank() }?.let {
-            InfoSection("نبذة عن السورة", it, info.sourceName)
+            InfoSection("نبذة عن السورة", it, info.sourceName, p)
         }
 
-        Button(onClick = { onOpenSurah(info) }, modifier = Modifier.fillMaxWidth()) {
+        Button(
+            onClick = { onOpenSurah(info) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = p.green, contentColor = p.onGreen),
+            shape = RoundedCornerShape(14.dp)
+        ) {
             Text("فتح السورة في المصحف")
         }
-        OutlinedButton(onClick = { onOpenTafsir(info) }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(
+            onClick = { onOpenTafsir(info) },
+            modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
             Text("التفسير")
         }
     }
 }
 
 @Composable
-private fun InfoRow(label: String, value: String) {
+private fun InfoRow(label: String, value: String, p: QuranPalette) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = p.muted,
             modifier = Modifier.weight(1f)
         )
-        Text(value, style = MaterialTheme.typography.titleMedium)
+        Text(value, style = MaterialTheme.typography.titleMedium, color = p.text)
     }
 }
 
 @Composable
-private fun InfoSection(title: String, body: String, source: String?) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        Text(body, style = MaterialTheme.typography.bodyLarge)
+private fun InfoSection(title: String, body: String, source: String?, p: QuranPalette) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = p.card,
+        border = BorderStroke(1.dp, p.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = p.green)
+        Text(body, style = MaterialTheme.typography.bodyLarge, color = p.text)
         source?.takeIf { it.isNotBlank() }?.let {
             Text(
                 "المصدر: $it",
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = p.muted
             )
         }
+    }
     }
 }

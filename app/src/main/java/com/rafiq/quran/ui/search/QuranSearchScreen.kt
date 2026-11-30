@@ -1,6 +1,7 @@
 package com.rafiq.quran.ui.search
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,7 +36,7 @@ fun QuranSearchScreen(
 ) {
     val p = quranPalette()
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

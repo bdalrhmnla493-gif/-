@@ -1,6 +1,7 @@
 package com.rafiq.quran.ui.index
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -47,7 +48,14 @@ fun JuzPageIndexScreen(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         var tab by remember(initialTab) { mutableStateOf(initialTab) }
 
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("فهرس القرآن", style = MaterialTheme.typography.titleLarge, color = p.text)
+                Text("تنقّل بين الأجزاء وصفحات المصحف", style = MaterialTheme.typography.bodySmall, color = p.muted)
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -152,7 +160,7 @@ private fun PageList(
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         OutlinedTextField(
             value = query,
             onValueChange = { v -> query = v.filter { it.isDigit() }.take(3) },
@@ -167,6 +175,7 @@ private fun PageList(
         } else {
             LazyColumn(
                 state = listState,
+                modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

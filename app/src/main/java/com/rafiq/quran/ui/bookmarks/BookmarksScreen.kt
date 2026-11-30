@@ -56,7 +56,7 @@ fun BookmarksScreen(
                 .let { l -> if (newestFirst) l.sortedByDescending { it.createdAt } else l.sortedBy { it.createdAt } }
         }
 
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Row(
                 Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -93,7 +93,7 @@ fun BookmarksScreen(
             Spacer(Modifier.height(8.dp))
 
             if (shown.isEmpty()) {
-                Box(Modifier.fillMaxSize().padding(24.dp), Alignment.Center) {
+                Box(Modifier.weight(1f).fillMaxWidth().padding(24.dp), Alignment.Center) {
                     Text(
                         if (items.isEmpty()) "لا توجد علامات محفوظة بعد" else "لا توجد نتائج",
                         color = p.muted
@@ -101,6 +101,7 @@ fun BookmarksScreen(
                 }
             } else {
                 LazyColumn(
+                    modifier = Modifier.weight(1f),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -121,7 +122,13 @@ fun BookmarksScreen(
                                     Box(Modifier.size(14.dp).clip(CircleShape).background(Color(it)))
                                 }
                                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                                    Text(b.name, style = MaterialTheme.typography.titleSmall, color = p.text)
+                                    Text(
+                                        b.name,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = p.text,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         listOfNotNull(b.subtitle, b.colorLabel).joinToString(" • "),
                                         style = MaterialTheme.typography.bodySmall,

@@ -1,6 +1,7 @@
 package com.rafiq.quran.ui.index
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -76,7 +77,14 @@ fun SurahIndexScreen(
             }
         }
 
-        Column(modifier.fillMaxSize()) {
+        Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+            Column(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text("فهرس السور", style = MaterialTheme.typography.titleLarge, color = p.text)
+                Text("ابحث باسم السورة أو رقمها، أو تصفّح حسب نوعها", style = MaterialTheme.typography.bodySmall, color = p.muted)
+            }
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -153,7 +161,13 @@ private fun SurahRow(s: SurahIndexItem, p: QuranPalette, onOpen: () -> Unit, onI
                 }
             }
             Column(Modifier.weight(1f)) {
-                Text(s.name, style = MaterialTheme.typography.titleMedium, color = p.text)
+                Text(
+                    s.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = p.text,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                )
                 Text(
                     "${if (s.isMakki) "مكية" else "مدنية"} • ${ayahLabel(s.ayahCount)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -162,7 +176,7 @@ private fun SurahRow(s: SurahIndexItem, p: QuranPalette, onOpen: () -> Unit, onI
             }
             Text(
                 "ص ${s.startPage} • ج ${s.juz}",
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 color = p.muted
             )
             IconButton(onClick = onInfo, modifier = Modifier.size(48.dp)) {
