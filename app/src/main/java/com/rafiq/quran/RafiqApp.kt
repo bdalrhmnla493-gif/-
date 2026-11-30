@@ -1560,7 +1560,8 @@ private fun QuranPage(
                 ),
                 juz = MushafPageRepository.findJuzNumber(
                     metadata.juz, lastSurah.number, savedAyahNumber
-                )
+                ),
+                ayahText = lastSurah.ayahs.firstOrNull { it.number == savedAyahNumber }?.text
             )
         } else {
             null
