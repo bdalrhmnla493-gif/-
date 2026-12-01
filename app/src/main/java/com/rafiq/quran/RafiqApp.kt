@@ -140,6 +140,11 @@ import com.rafiq.quran.ui.hub.HubCounts
 import com.rafiq.quran.ui.hub.HubState
 import com.rafiq.quran.ui.hub.LastReading
 import com.rafiq.quran.ui.hub.QuranHubScreen
+import com.rafiq.quran.ui.settings.MushafFlipAxis
+import com.rafiq.quran.ui.settings.MushafReaderTheme
+import com.rafiq.quran.ui.settings.MushafSettings
+import com.rafiq.quran.ui.settings.MushafSettingsRepository
+import com.rafiq.quran.ui.settings.MushafSettingsScreen
 import com.rafiq.quran.ui.theme.RafiqTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -193,6 +198,20 @@ private enum class AppTab(val title: String, val icon: ImageVector) {
 fun RafiqApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val mushafSettingsRepository = remember(context) { MushafSettingsRepository(context) }
+    val mushafSettings by mushafSettingsRepository.settings.collectAsState(
+        initial = MushafSettings(
+            theme = MushafReaderTheme.SYSTEM,
+            showFrame = true,
+            flipAxis = MushafFlipAxis.HORIZONTAL,
+            twoPages = true,
+            fullscreen = false,
+            keepScreenOn = false,
+            autoFlipEnabled = false,
+            autoFlipSeconds = 10,
+            autoFlipNext = true
+        )
+    )
     val preferences by context.rafiqDataStore.data.collectAsState(initial = emptyPreferences())
     val themeMode = preferences[ThemeModeKey] ?: "system"
     val darkTheme = when (themeMode) {
@@ -568,6 +587,39 @@ fun RafiqApp() {
                         savedSurah = savedSurah,
                         savedAyah = savedAyah,
                         readerFullScreen = readerFullScreen,
+                        settings = mushafSettings,
+                        onMushafThemeChange = { value ->
+                            scope.launch { mushafSettingsRepository.setTheme(value) }
+                        },
+                        onMushafFrameChange = { value ->
+                            scope.launch { mushafSettingsRepository.setShowFrame(value) }
+                        },
+                        onMushafFlipAxisChange = { value ->
+                            scope.launch { mushafSettingsRepository.setFlipAxis(value) }
+                        },
+                        onMushafTwoPagesChange = { value ->
+                            scope.launch { mushafSettingsRepository.setTwoPages(value) }
+                        },
+                        onMushafFullscreenChange = { value ->
+                            readerFullScreen = value
+                            scope.launch { mushafSettingsRepository.setFullscreen(value) }
+                        },
+                        onMushafKeepScreenOnChange = { value ->
+                            scope.launch { mushafSettingsRepository.setKeepScreenOn(value) }
+                        },
+                        onMushafAutoFlipChange = { value ->
+                            scope.launch { mushafSettingsRepository.setAutoFlip(value) }
+                        },
+                        onMushafAutoFlipSecondsChange = { value ->
+                            scope.launch { mushafSettingsRepository.setAutoFlipSeconds(value) }
+                        },
+                        onMushafAutoFlipNextChange = { value ->
+                            scope.launch { mushafSettingsRepository.setAutoFlipNext(value) }
+                        },
+                        onMushafResetDefaults = {
+                            readerFullScreen = false
+                            scope.launch { mushafSettingsRepository.resetDefaults() }
+                        },
                         onReaderFullScreenChange = { readerFullScreen = it },
                         retry = { retryCount++ },
                         savePosition = { surah, ayah ->
@@ -1242,6 +1294,17 @@ private fun QuranPage(
     savedSurah: Int,
     savedAyah: Int,
     readerFullScreen: Boolean,
+    settings: MushafSettings,
+    onMushafThemeChange: (MushafReaderTheme) -> Unit,
+    onMushafFrameChange: (Boolean) -> Unit,
+    onMushafFlipAxisChange: (MushafFlipAxis) -> Unit,
+    onMushafTwoPagesChange: (Boolean) -> Unit,
+    onMushafFullscreenChange: (Boolean) -> Unit,
+    onMushafKeepScreenOnChange: (Boolean) -> Unit,
+    onMushafAutoFlipChange: (Boolean) -> Unit,
+    onMushafAutoFlipSecondsChange: (Int) -> Unit,
+    onMushafAutoFlipNextChange: (Boolean) -> Unit,
+    onMushafResetDefaults: () -> Unit,
     onReaderFullScreenChange: (Boolean) -> Unit,
     retry: () -> Unit,
     savePosition: (Int, Int) -> Unit
@@ -1250,6 +1313,7 @@ private fun QuranPage(
     val scope = rememberCoroutineScope()
     val bookmarkPreferences by context.mushafBookmarkStore.data.collectAsState(initial = emptyPreferences())
     var selectedSurah by rememberSaveable { mutableIntStateOf(0) }
+    var showMushafSettings by rememberSaveable { mutableStateOf(false) }
     var pendingAyahNumber by rememberSaveable { mutableIntStateOf(savedAyah.coerceAtLeast(1)) }
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showSurahIndex by rememberSaveable { mutableStateOf(false) }
@@ -1491,6 +1555,7 @@ private fun QuranPage(
     }
 
     fun openReader(surahNumber: Int, ayahNumber: Int = 1, tool: String? = null) {
+        onReaderFullScreenChange(settings.fullscreen)
         selectedSurah = surahNumber.coerceIn(1, 114)
         pendingAyahNumber = ayahNumber.coerceAtLeast(1)
         pendingReaderTool = tool
@@ -1499,11 +1564,15 @@ private fun QuranPage(
 
     BackHandler(
         enabled = (
-            showSearch || showSurahIndex || showJuzPageIndex ||
+            showMushafSettings || showSearch || showSurahIndex || showJuzPageIndex ||
                 bookmarkRoute != null || showFavorites
             ) && !showSurahInfoDialog
     ) {
         when {
+            showMushafSettings -> {
+                showMushafSettings = false
+                onReaderFullScreenChange(false)
+            }
             showSearch -> showSearch = false
             showSurahIndex -> showSurahIndex = false
             showJuzPageIndex -> showJuzPageIndex = false
@@ -1512,7 +1581,25 @@ private fun QuranPage(
         }
     }
 
-    if (active != null) {
+    if (showMushafSettings) {
+        MushafSettingsScreen(
+            settings = settings,
+            onBack = {
+                showMushafSettings = false
+                onReaderFullScreenChange(false)
+            },
+            onTheme = onMushafThemeChange,
+            onFrame = onMushafFrameChange,
+            onFlipAxis = onMushafFlipAxisChange,
+            onTwoPages = onMushafTwoPagesChange,
+            onFullscreen = onMushafFullscreenChange,
+            onKeepScreenOn = onMushafKeepScreenOnChange,
+            onAutoFlip = onMushafAutoFlipChange,
+            onAutoFlipSeconds = onMushafAutoFlipSecondsChange,
+            onAutoFlipNext = onMushafAutoFlipNextChange,
+            onResetDefaults = onMushafResetDefaults
+        )
+    } else if (active != null) {
         MushafReaderPage(
             surahs = allSurahs,
             initialSurah = active.number,
@@ -1916,7 +2003,7 @@ private fun QuranPage(
                 onPageBookmarks = { bookmarkRoute = "pages" },
                 onAyahBookmarks = { bookmarkRoute = "ayah" },
                 onFavorites = { showFavorites = true },
-                onSettings = { openReader(readerSurah, readerAyah, "settings") }
+                onSettings = { showMushafSettings = true }
             )
         }
 
