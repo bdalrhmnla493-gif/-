@@ -289,6 +289,10 @@ fun MushafReaderPage(
     var pairedPageBitmap by remember(pageNumber, isLandscape, showLandscapeSpread) {
         mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     }
+    var isPageLoading by remember(pageNumber) { mutableStateOf(true) }
+    var pageLoadFailed by remember(pageNumber) { mutableStateOf(false) }
+    var retryToken by remember { mutableIntStateOf(0) }
+    var showPageLoadingIndicator by remember(pageNumber, retryToken) { mutableStateOf(false) }
     var initialPageReady by rememberSaveable(initialSurah, initialAyah) { mutableStateOf(false) }
     var showPageDialog by rememberSaveable { mutableStateOf(false) }
     var showSurahIndex by rememberSaveable { mutableStateOf(false) }
@@ -377,8 +381,15 @@ fun MushafReaderPage(
         }?.takeIf { it in 1..pageMap.pages.size }
     }
 
-    LaunchedEffect(context, pageNumber, pairedPageNumber) {
-        pageBitmap = withContext(Dispatchers.IO) {
+    LaunchedEffect(context, pageNumber, pairedPageNumber, retryToken) {
+        isPageLoading = true
+        pageLoadFailed = false
+        showPageLoadingIndicator = false
+        val loadingIndicatorJob = launch {
+            delay(150)
+            if (isPageLoading) showPageLoadingIndicator = true
+        }
+        val loadedPageBitmap = withContext(Dispatchers.IO) {
             try {
                 context.assets.open("mushaf-pages/$pageNumber.png").use { stream ->
                     BitmapFactory.decodeStream(stream)?.asImageBitmap()
@@ -387,6 +398,12 @@ fun MushafReaderPage(
                 null
             }
         }
+        pageBitmap = loadedPageBitmap
+        pageLoadFailed = loadedPageBitmap == null
+        isPageLoading = false
+        showPageLoadingIndicator = false
+        loadingIndicatorJob.cancel()
+
         pairedPageBitmap = pairedPageNumber?.let { pairedNumber ->
             withContext(Dispatchers.IO) {
                 try {
@@ -762,12 +779,26 @@ fun MushafReaderPage(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            "صورة صفحة المصحف غير متاحة حاليًا. لن يتم إنشاء نص بديل أو إعادة ترتيب الآيات.",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(24.dp)
-                        )
+                        if (isPageLoading) {
+                            if (showPageLoadingIndicator) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (pageLoadFailed) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    "صورة صفحة المصحف غير متاحة حاليًا. لن يتم إنشاء نص بديل أو إعادة ترتيب الآيات.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(24.dp)
+                                )
+                                TextButton(onClick = { retryToken++ }) {
+                                    Text("إعادة المحاولة")
+                                }
+                            }
+                        }
                     }
                 }
 
