@@ -134,7 +134,10 @@ import com.rafiq.quran.ui.search.SearchViewModelFactory
 import com.rafiq.quran.ui.home.HomeAyah
 import com.rafiq.quran.ui.home.HomeHubScreen
 import com.rafiq.quran.ui.home.HomeLastRead
+import com.rafiq.quran.ui.home.HomeNextPrayer
+import com.rafiq.quran.ui.home.HomePrayer
 import com.rafiq.quran.ui.home.HomeSection
+import com.rafiq.quran.ui.home.findHomeNextPrayer
 import com.rafiq.quran.ui.home.todayTexts
 import com.rafiq.quran.ui.hub.HubCounts
 import com.rafiq.quran.ui.hub.HubState
@@ -435,27 +438,55 @@ fun RafiqApp() {
                             else -> HomeSection.Loading
                         }
                         val lastReadSurah = surahs?.firstOrNull { it.number == savedSurah }
-                        val lastRead = if (lastReadSurah != null && lastReadSurah.ayahs.isNotEmpty()) {
+                        val lastReadPage = if (lastReadSurah != null && lastReadSurah.ayahs.isNotEmpty()) {
                             val validAyah = savedAyah.coerceIn(1, lastReadSurah.ayahs.size)
-                            HomeLastRead(
-                                surahName = lastReadSurah.name,
-                                ayah = validAyah,
-                                page = homePageMetadata?.let {
-                                    MushafPageRepository.findPageNumber(it.pages, lastReadSurah.number, validAyah)
-                                }
-                            )
+                            homePageMetadata?.let {
+                                MushafPageRepository.findPageNumber(it.pages, lastReadSurah.number, validAyah)
+                            }
+                        } else {
+                            null
+                        }
+                        val lastRead = if (lastReadSurah != null && lastReadPage != null) {
+                            val validAyah = savedAyah.coerceIn(1, lastReadSurah.ayahs.size)
+                            HomeLastRead(lastReadSurah.name, validAyah, lastReadPage)
                         } else {
                             null
                         }
                         val (hijriText, gregorianText) = remember(deviceDateKey) { todayTexts() }
-                        val isFriday = Calendar.getInstance().get(Calendar.DAY_OF_WEEK) == Calendar.FRIDAY
+                        var homeNowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                        LaunchedEffect(prayerTimes != null) {
+                            if (prayerTimes != null) {
+                                while (true) {
+                                    homeNowMillis = System.currentTimeMillis()
+                                    kotlinx.coroutines.delay(1_000)
+                                }
+                            }
+                        }
+                        val nextPrayer = prayerTimes?.let { findHomeNextPrayer(it, homeNowMillis) }
+                        val prayers = prayerTimes?.let { times ->
+                            listOf(
+                                HomePrayer("الفجر", times.fajr, nextPrayer?.name == "الفجر"),
+                                HomePrayer("الظهر", times.dhuhr, nextPrayer?.name == "الظهر"),
+                                HomePrayer("العصر", times.asr, nextPrayer?.name == "العصر"),
+                                HomePrayer("المغرب", times.maghrib, nextPrayer?.name == "المغرب"),
+                                HomePrayer("العشاء", times.isha, nextPrayer?.name == "العشاء")
+                            )
+                        } ?: emptyList()
 
                         HomeHubScreen(
                             hijriText = hijriText,
                             gregorianText = gregorianText,
+                            locationLabel = savedLocationName.takeIf { it.isNotBlank() },
+                            temperatureLabel = currentWeather?.let { "${it.temperatureCelsius.toInt()}°م" },
+                            nextPrayer = nextPrayer,
+                            prayers = prayers,
+                            prayerLoading = prayerLoading,
                             lastRead = lastRead,
                             ayah = ayahState,
                             dhikr = HomeSection.Unavailable,
+                            onNotifications = { infoMessage = "الإشعارات" },
+                            onSettings = { tab = AppTab.MORE },
+                            onPrayerCard = { tab = AppTab.PRAYER },
                             onOpenQuran = { tab = AppTab.QURAN },
                             onContinue = { tab = AppTab.QURAN },
                             onRefreshAyah = {
@@ -477,107 +508,8 @@ fun RafiqApp() {
                                 }
                             },
                             onOpenAzkar = { tab = AppTab.ADHKAR },
-                            onCopyDhikr = {},
-                            onSettings = { tab = AppTab.MORE },
-                            headerContent = {
-                                HomeHeader(
-                                    locationName = savedLocationName,
-                                    weather = currentWeather,
-                                    onNotifications = { infoMessage = "الإشعارات" },
-                                    onSettings = { tab = AppTab.MORE }
-                                )
-                            },
-                            topContent = {
-                                PrayerSummaryCard(
-                                    locationName = savedLocationName,
-                                    prayerTimes = prayerTimes,
-                                    loading = prayerLoading,
-                                    errorMessage = prayerError,
-                                    onOpenPrayer = { tab = AppTab.PRAYER }
-                                )
-                            },
-                            additionalContent = {
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    HomeSectionTitle("رحلتك وإنجازاتك")
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        HomeStatusCard("🔥", "سلسلة الاستمرار", "غير مسجلة بعد", Modifier.weight(1f)) {
-                                            infoMessage = "سلسلة الاستمرار"
-                                        }
-                                        HomeStatusCard("🏆", "إنجازاتي", "لا توجد بيانات بعد", Modifier.weight(1f)) {
-                                            infoMessage = "الإنجازات"
-                                        }
-                                        HomeStatusCard("🪙", "نقاطي", "غير مفعّلة", Modifier.weight(1f)) {
-                                            infoMessage = "النقاط"
-                                        }
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    HomeSectionTitle("المميزات السريعة")
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        HomeFeatureCard("🎧", "مشغل القرآن", "", Modifier.weight(1f)) {
-                                            infoMessage = "مشغل القرآن"
-                                        }
-                                        HomeFeatureCard("📖", "ختمتي ورحلتي", "", Modifier.weight(1f)) {
-                                            infoMessage = "ختمتي ورحلتي"
-                                        }
-                                        HomeFeatureCard("🧭", "القبلة", "", Modifier.weight(1f)) {
-                                            infoMessage = "القبلة"
-                                        }
-                                        HomeFeatureCard("🌿", "تدبر آية", "", Modifier.weight(1f)) {
-                                            infoMessage = "تدبر آية"
-                                        }
-                                        HomeFeatureCard("📿", "السبحة الذكية", "", Modifier.weight(1f)) {
-                                            tab = AppTab.TASBEEH
-                                        }
-                                    }
-                                }
-                                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                                    HomeSectionTitle("محتوى مميز يوميًا")
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                                        HomeFeatureCard("🌙", "أذكار النوم", "غير متاحة بعد", Modifier.weight(1f)) {
-                                            infoMessage = "أذكار النوم"
-                                        }
-                                        HomeFeatureCard("✨", "قيام الليل", "غير متاح بعد", Modifier.weight(1f)) {
-                                            infoMessage = "قيام الليل"
-                                        }
-                                        HomeFeatureCard(
-                                            "🕌",
-                                            "أذكار الجمعة",
-                                            if (isFriday) "اليوم الجمعة" else "غير متاحة بعد",
-                                            Modifier.weight(1f)
-                                        ) {
-                                            infoMessage = "أذكار الجمعة"
-                                        }
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Row(
-                                        Modifier.fillMaxWidth()
-                                            .clip(RoundedCornerShape(30.dp))
-                                            .background(Color(0xFFEAF0E8))
-                                            .border(1.dp, HomeGold, RoundedCornerShape(30.dp))
-                                            .padding(horizontal = 12.dp, vertical = 9.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text("✓", color = HomeGreen, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            "  المصحف والسبحة الأساسية متاحان دون إنترنت",
-                                            color = HomeGreen,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
-                                    Text(
-                                        "مواقيت الصلاة والطقس يحتاجان اتصالًا لتحديث البيانات.",
-                                        Modifier.fillMaxWidth().padding(top = 4.dp),
-                                        color = HomeMuted,
-                                        textAlign = TextAlign.Center,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                }
-                            },
-                            onOpenMore = { tab = AppTab.MORE }
+                            onOpenTasbeeh = { tab = AppTab.TASBEEH },
+                            onCopyDhikr = {}
                         )
                     }
                     AppTab.QURAN -> QuranPage(
