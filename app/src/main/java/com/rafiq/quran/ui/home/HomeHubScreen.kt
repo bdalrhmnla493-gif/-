@@ -86,18 +86,27 @@ private val HijriMonths = listOf(
     "رجب", "شعبان", "رمضان", "شوال", "ذو القعدة", "ذو الحجة"
 )
 
-/** التاريخ من الجهاز (مصدر واحد). الهجري يحتاج API 26 فأكثر، وإلا يُرجَع null. */
+/** التاريخ من الجهاز. على Android 24 و25 لا يتوفر java.time فيُعاد null للهجري ويُحسب الميلادي بـ Calendar. */
 fun todayTexts(): Pair<String?, String> {
     val ar = Locale("ar")
-    val today = LocalDate.now(ZoneId.systemDefault())
-    val greg = "${today.dayOfMonth} ${today.month.getDisplayName(TextStyle.FULL, ar)} ${today.year} م"
-    val hijri = try {
-        val h = HijrahDate.from(today)
-        "${h.get(ChronoField.DAY_OF_MONTH)} ${HijriMonths[h.get(ChronoField.MONTH_OF_YEAR) - 1]} ${h.get(ChronoField.YEAR)} هـ"
-    } catch (e: Exception) {
-        null
+    return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        val today = LocalDate.now(ZoneId.systemDefault())
+        val greg = "${today.dayOfMonth} ${today.month.getDisplayName(TextStyle.FULL, ar)} ${today.year} م"
+        val hijri = try {
+            val h = HijrahDate.from(today)
+            "${h.get(ChronoField.DAY_OF_MONTH)} ${HijriMonths[h.get(ChronoField.MONTH_OF_YEAR) - 1]} ${h.get(ChronoField.YEAR)} هـ"
+        } catch (e: Exception) {
+            null
+        }
+        hijri to greg
+    } else {
+        val cal = java.util.Calendar.getInstance()
+        val months = listOf(
+            "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+            "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"
+        )
+        null to "${cal.get(java.util.Calendar.DAY_OF_MONTH)} ${months[cal.get(java.util.Calendar.MONTH)]} ${cal.get(java.util.Calendar.YEAR)} م"
     }
-    return hijri to greg
 }
 
 fun formatCountdown(millis: Long): Triple<String, String, String> {
