@@ -139,6 +139,7 @@ import com.rafiq.quran.ui.home.HomePrayer
 import com.rafiq.quran.ui.home.HomeSection
 import com.rafiq.quran.ui.home.findHomeNextPrayer
 import com.rafiq.quran.ui.home.todayTexts
+import com.rafiq.quran.ui.hub.HubAyah
 import com.rafiq.quran.ui.hub.HubCounts
 import com.rafiq.quran.ui.hub.HubState
 import com.rafiq.quran.ui.hub.LastReading
@@ -148,6 +149,7 @@ import com.rafiq.quran.ui.settings.MushafReaderTheme
 import com.rafiq.quran.ui.settings.MushafSettings
 import com.rafiq.quran.ui.settings.MushafSettingsRepository
 import com.rafiq.quran.ui.settings.MushafSettingsScreen
+import com.rafiq.quran.ui.theme.QuranTheme
 import com.rafiq.quran.ui.theme.RafiqTheme
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.text.SimpleDateFormat
@@ -518,6 +520,17 @@ fun RafiqApp() {
                         error = quranError,
                         savedSurah = savedSurah,
                         savedAyah = savedAyah,
+                        ayahOfDay = if (savedHomeAyahDate == deviceDateKey) {
+                            surahs?.firstOrNull { it.number == savedHomeAyahSurah }?.let { homeSurah ->
+                                homeSurah.ayahs.firstOrNull { it.number == savedHomeAyahNumber }?.let { homeAyah ->
+                                    HubAyah(
+                                        text = homeAyah.text,
+                                        surahName = homeSurah.name,
+                                        ayah = homeAyah.number
+                                    )
+                                }
+                            }
+                        } else null,
                         readerFullScreen = readerFullScreen,
                         settings = mushafSettings,
                         onMushafThemeChange = { value ->
@@ -1225,6 +1238,7 @@ private fun QuranPage(
     error: String?,
     savedSurah: Int,
     savedAyah: Int,
+    ayahOfDay: HubAyah?,
     readerFullScreen: Boolean,
     settings: MushafSettings,
     onMushafThemeChange: (MushafReaderTheme) -> Unit,
@@ -1514,7 +1528,8 @@ private fun QuranPage(
     }
 
     if (showMushafSettings) {
-        MushafSettingsScreen(
+        QuranTheme {
+            MushafSettingsScreen(
             settings = settings,
             onBack = {
                 showMushafSettings = false
@@ -1530,7 +1545,8 @@ private fun QuranPage(
             onAutoFlipSeconds = onMushafAutoFlipSecondsChange,
             onAutoFlipNext = onMushafAutoFlipNextChange,
             onResetDefaults = onMushafResetDefaults
-        )
+            )
+        }
     } else if (active != null) {
         MushafReaderPage(
             surahs = allSurahs,
@@ -1568,6 +1584,7 @@ private fun QuranPage(
             onInitialToolHandled = { pendingReaderTool = null }
         )
     } else {
+        QuranTheme {
         val metadata = pageMetadata
         val lastReading = if (lastSurah != null && metadata != null) {
             val savedAyahNumber = savedAyah.coerceIn(1, lastSurah.ayahs.size)
@@ -1935,11 +1952,28 @@ private fun QuranPage(
                 onPageBookmarks = { bookmarkRoute = "pages" },
                 onAyahBookmarks = { bookmarkRoute = "ayah" },
                 onFavorites = { showFavorites = true },
-                onSettings = { showMushafSettings = true }
+                onSettings = { showMushafSettings = true },
+                ayahOfDay = ayahOfDay,
+                onAyahOpen = ayahOfDay?.let { verse ->
+                    {
+                        allSurahs.firstOrNull { it.name == verse.surahName }?.let { surah ->
+                            openReader(surah.number, verse.ayah)
+                        }
+                    }
+                },
+                onAyahCopy = ayahOfDay?.let { verse ->
+                    {
+                        val text = "﴿ ${verse.text} ﴾ ${verse.surahName} : ${verse.ayah}"
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText(verse.surahName, text))
+                    }
+                }
             )
+        }
         }
 
         if (showSurahInfoDialog) {
+            QuranTheme {
             Dialog(
                 onDismissRequest = { showSurahInfoDialog = false },
                 properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -1977,6 +2011,7 @@ private fun QuranPage(
                         )
                     }
                 }
+            }
             }
         }
 
