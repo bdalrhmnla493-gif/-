@@ -65,7 +65,7 @@ fun JuzPageIndexScreen(
                         selected = tab == t,
                         onClick = { tab = t },
                         label = { Text(t.label) },
-                        modifier = Modifier.heightIn(min = 40.dp)
+                        modifier = Modifier.heightIn(min = 48.dp)
                     )
                 }
             }

@@ -102,6 +102,9 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.rafiq.quran.data.CurrentWeather
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerWeatherRepository
+import com.rafiq.quran.data.DailyAyahRecord
+import com.rafiq.quran.data.DailyAyahContent
+import com.rafiq.quran.data.QuranReferenceResolver
 import com.rafiq.quran.data.QuranRepository
 import com.rafiq.quran.data.QuranSearch
 import com.rafiq.quran.data.MushafPageMetadata
@@ -439,18 +442,22 @@ fun RafiqApp() {
                             )
                             else -> HomeSection.Loading
                         }
-                        val lastReadSurah = surahs?.firstOrNull { it.number == savedSurah }
-                        val lastReadPage = if (lastReadSurah != null && lastReadSurah.ayahs.isNotEmpty()) {
-                            val validAyah = savedAyah.coerceIn(1, lastReadSurah.ayahs.size)
-                            homePageMetadata?.let {
-                                MushafPageRepository.findPageNumber(it.pages, lastReadSurah.number, validAyah)
+                        val savedHomeReading = QuranReferenceResolver.resolveAyah(
+                            surahs.orEmpty(), savedSurah, savedAyah
+                        )
+                        val lastReadPage = savedHomeReading?.let { reading ->
+                            homePageMetadata?.let { metadata ->
+                                MushafPageRepository.findPageNumber(
+                                    metadata.pages, reading.surah.number, reading.ayah.number
+                                )
                             }
-                        } else {
-                            null
                         }
-                        val lastRead = if (lastReadSurah != null && lastReadPage != null) {
-                            val validAyah = savedAyah.coerceIn(1, lastReadSurah.ayahs.size)
-                            HomeLastRead(lastReadSurah.name, validAyah, lastReadPage)
+                        val lastRead = if (savedHomeReading != null && lastReadPage != null) {
+                            HomeLastRead(
+                                savedHomeReading.surah.name,
+                                savedHomeReading.ayah.number,
+                                lastReadPage
+                            )
                         } else {
                             null
                         }
@@ -520,17 +527,24 @@ fun RafiqApp() {
                         error = quranError,
                         savedSurah = savedSurah,
                         savedAyah = savedAyah,
-                        ayahOfDay = if (savedHomeAyahDate == deviceDateKey) {
-                            surahs?.firstOrNull { it.number == savedHomeAyahSurah }?.let { homeSurah ->
-                                homeSurah.ayahs.firstOrNull { it.number == savedHomeAyahNumber }?.let { homeAyah ->
-                                    HubAyah(
-                                        text = homeAyah.text,
-                                        surahName = homeSurah.name,
-                                        ayah = homeAyah.number
-                                    )
-                                }
+                        ayahOfDay = surahs?.let { loadedSurahs ->
+                            QuranReferenceResolver.resolveDailyAyah(
+                                DailyAyahRecord(
+                                    dateKey = savedHomeAyahDate,
+                                    surahNumber = savedHomeAyahSurah,
+                                    ayahNumber = savedHomeAyahNumber
+                                ),
+                                currentDateKey = deviceDateKey,
+                                surahs = loadedSurahs
+                            )?.let { daily ->
+                                HubAyah(
+                                    surahNumber = daily.surahNumber,
+                                    text = daily.text,
+                                    surahName = daily.surahName,
+                                    ayah = daily.ayahNumber
+                                )
                             }
-                        } else null,
+                        },
                         readerFullScreen = readerFullScreen,
                         settings = mushafSettings,
                         onMushafThemeChange = { value ->
@@ -1260,7 +1274,7 @@ private fun QuranPage(
     val bookmarkPreferences by context.mushafBookmarkStore.data.collectAsState(initial = emptyPreferences())
     var selectedSurah by rememberSaveable { mutableIntStateOf(0) }
     var showMushafSettings by rememberSaveable { mutableStateOf(false) }
-    var pendingAyahNumber by rememberSaveable { mutableIntStateOf(savedAyah.coerceAtLeast(1)) }
+    var pendingAyahNumber by rememberSaveable { mutableIntStateOf(1) }
     var pendingReaderTool by rememberSaveable { mutableStateOf<String?>(null) }
     var showSurahIndex by rememberSaveable { mutableStateOf(false) }
     var showSearch by rememberSaveable { mutableStateOf(false) }
@@ -1319,7 +1333,9 @@ private fun QuranPage(
         }.getOrNull()
 
     val active = allSurahs.firstOrNull { it.number == selectedSurah }
-    val lastSurah = allSurahs.firstOrNull { it.number == savedSurah }
+    val savedReading = remember(allSurahs, savedSurah, savedAyah) {
+        QuranReferenceResolver.resolveAyah(allSurahs, savedSurah, savedAyah)
+    }
     val indexItems = remember(allSurahs, pageMetadata) {
         pageMetadata?.let { readyMetadata ->
             allSurahs.map { surah ->
@@ -1369,17 +1385,14 @@ private fun QuranPage(
             }
         }.orEmpty()
     }
-    val currentReadingPage = remember(allSurahs, pageMetadata, savedSurah, savedAyah) {
-        val savedSurahData = allSurahs.firstOrNull { it.number == savedSurah }
-        if (pageMetadata != null && savedSurahData != null && savedSurahData.ayahs.isNotEmpty()) {
-            val validSavedAyah = savedAyah.coerceIn(1, savedSurahData.ayahs.size)
-            MushafPageRepository.findPageNumber(
-                requireNotNull(pageMetadata).pages,
-                savedSurahData.number,
-                validSavedAyah
-            )
-        } else {
-            null
+    val currentReadingPage = remember(savedReading, pageMetadata) {
+        val metadata = pageMetadata
+        savedReading?.let { reading ->
+            metadata?.let {
+                MushafPageRepository.findPageNumber(
+                    it.pages, reading.surah.number, reading.ayah.number
+                )
+            }
         }
     }
 
@@ -1501,9 +1514,10 @@ private fun QuranPage(
     }
 
     fun openReader(surahNumber: Int, ayahNumber: Int = 1, tool: String? = null) {
+        val target = QuranReferenceResolver.resolveAyah(allSurahs, surahNumber, ayahNumber) ?: return
         onReaderFullScreenChange(settings.fullscreen)
-        selectedSurah = surahNumber.coerceIn(1, 114)
-        pendingAyahNumber = ayahNumber.coerceAtLeast(1)
+        selectedSurah = target.surah.number
+        pendingAyahNumber = target.ayah.number
         pendingReaderTool = tool
         savePosition(selectedSurah, pendingAyahNumber)
     }
@@ -1586,21 +1600,20 @@ private fun QuranPage(
     } else {
         QuranTheme {
         val metadata = pageMetadata
-        val lastReading = if (lastSurah != null && metadata != null) {
-            val savedAyahNumber = savedAyah.coerceIn(1, lastSurah.ayahs.size)
-            LastReading(
-                surahName = lastSurah.name,
-                ayah = savedAyahNumber,
-                page = MushafPageRepository.findPageNumber(
-                    metadata.pages, lastSurah.number, savedAyahNumber
-                ),
-                juz = MushafPageRepository.findJuzNumber(
-                    metadata.juz, lastSurah.number, savedAyahNumber
-                ),
-                ayahText = lastSurah.ayahs.firstOrNull { it.number == savedAyahNumber }?.text
-            )
-        } else {
-            null
+        val lastReading = savedReading?.let { reading ->
+            metadata?.let {
+                LastReading(
+                    surahName = reading.surah.name,
+                    ayah = reading.ayah.number,
+                    page = MushafPageRepository.findPageNumber(
+                        it.pages, reading.surah.number, reading.ayah.number
+                    ),
+                    juz = MushafPageRepository.findJuzNumber(
+                        it.juz, reading.surah.number, reading.ayah.number
+                    ),
+                    ayahText = reading.ayah.text
+                )
+            }
         }
 
         val hubState = when {
@@ -1628,8 +1641,8 @@ private fun QuranPage(
             }
         }
 
-        val readerSurah = savedSurah.takeIf { it in 1..114 } ?: 1
-        val readerAyah = savedAyah.coerceAtLeast(1)
+        val readerSurah = savedReading?.surah?.number ?: 1
+        val readerAyah = savedReading?.ayah?.number ?: 1
         if (showSearch && (allSurahs.isEmpty() || metadata == null)) {
             Column(
                 modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -1955,15 +1968,18 @@ private fun QuranPage(
                 onSettings = { showMushafSettings = true },
                 ayahOfDay = ayahOfDay,
                 onAyahOpen = ayahOfDay?.let { verse ->
-                    {
-                        allSurahs.firstOrNull { it.name == verse.surahName }?.let { surah ->
-                            openReader(surah.number, verse.ayah)
-                        }
-                    }
+                    { openReader(verse.surahNumber, verse.ayah) }
                 },
                 onAyahCopy = ayahOfDay?.let { verse ->
                     {
-                        val text = "﴿ ${verse.text} ﴾ ${verse.surahName} : ${verse.ayah}"
+                        val text = QuranReferenceResolver.formatDailyAyahCopy(
+                            DailyAyahContent(
+                                surahNumber = verse.surahNumber,
+                                surahName = verse.surahName,
+                                ayahNumber = verse.ayah,
+                                text = verse.text
+                            )
+                        )
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText(verse.surahName, text))
                     }

@@ -102,6 +102,7 @@ private fun InfoContent(
             onClick = { onOpenSurah(info) },
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = p.green, contentColor = p.onGreen),
+            border = if (p.dark) BorderStroke(1.dp, p.focus) else null,
             shape = RoundedCornerShape(14.dp)
         ) {
             Text("فتح السورة في المصحف")
@@ -138,7 +139,7 @@ private fun InfoSection(title: String, body: String, source: String?, p: QuranPa
         modifier = Modifier.fillMaxWidth()
     ) {
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = p.green)
+        Text(title, style = MaterialTheme.typography.titleMedium, color = p.gold)
         Text(body, style = MaterialTheme.typography.bodyLarge, color = p.text)
         source?.takeIf { it.isNotBlank() }?.let {
             Text(
