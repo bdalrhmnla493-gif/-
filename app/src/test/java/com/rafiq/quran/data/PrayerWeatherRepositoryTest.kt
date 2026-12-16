@@ -8,6 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Calendar
 import java.util.TimeZone
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import java.io.File
 
 class PrayerWeatherRepositoryTest {
     @Test
@@ -122,6 +132,180 @@ class PrayerWeatherRepositoryTest {
         assertEquals("AlAdhan API", times.sourceName)
         assertEquals(5, times.calculationMethodId)
         assertEquals("Egyptian General Authority of Survey", times.methodName)
+    }
+
+    @Test
+    fun successfulFetchPersistsCompleteSnapshotInLocalDataStore() = runBlocking {
+        val file = File.createTempFile("prayer-cache", ".preferences_pb").apply { delete() }
+        val storeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val store = PreferenceDataStoreFactory.create(
+            scope = storeScope,
+            produceFile = { file }
+        )
+        val cacheKey = stringPreferencesKey("prayer_times_cache_v1")
+        val location = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val fetchedAt = 1_797_465_600_000L
+        val expectedTimes = samplePrayerTimes().copy(
+            hijriDate = "25 جمادى الآخرة 1448",
+            timezone = "Africa/Cairo",
+            methodName = "Egyptian General Authority of Survey",
+            sourceName = "AlAdhan API",
+            calculationMethodId = 5
+        )
+
+        try {
+            val result = PrayerTimesHomeSupport.refresh(
+                cacheContent = store.data.first()[cacheKey],
+                locationKey = location,
+                dateKey = "2026-12-16",
+                fetchPrayerTimes = { expectedTimes },
+                persistCache = { encoded -> store.edit { it[cacheKey] = encoded } },
+                nowMillis = { fetchedAt }
+            )
+
+            val saved = PrayerTimesHomeSupport.decode(store.data.first()[cacheKey])
+
+            assertEquals(PrayerTimesAvailability.FRESH, result.availability)
+            assertEquals(expectedTimes, result.snapshot?.prayerTimes)
+            assertNotNull(saved)
+            assertEquals(location, saved?.locationKey)
+            assertEquals("2026-12-16", saved?.dateKey)
+            assertEquals(fetchedAt, saved?.fetchedAtEpochMillis)
+            assertEquals(expectedTimes, saved?.prayerTimes)
+        } finally {
+            storeScope.cancel()
+            file.delete()
+        }
+    }
+
+    @Test
+    fun failedRefreshKeepsAndReturnsMatchingCacheAsCached() = runBlocking {
+        val location = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val snapshot = PrayerTimesCacheSnapshot(
+            locationKey = location,
+            dateKey = "2026-12-16",
+            fetchedAtEpochMillis = 1_797_465_600_000L,
+            prayerTimes = samplePrayerTimes()
+        )
+        val originalContent = PrayerTimesHomeSupport.encode(snapshot)
+        var storedContent = originalContent
+        var persistCalls = 0
+
+        val result = PrayerTimesHomeSupport.refresh(
+            cacheContent = storedContent,
+            locationKey = location,
+            dateKey = "2026-12-16",
+            fetchPrayerTimes = { throw IllegalStateException("network unavailable") },
+            persistCache = {
+                persistCalls++
+                storedContent = it
+            }
+        )
+
+        assertEquals(PrayerTimesAvailability.CACHED, result.availability)
+        assertEquals(snapshot, result.snapshot)
+        assertTrue(result.errorMessage?.contains("بيانات مخزنة") == true)
+        assertEquals(originalContent, storedContent)
+        assertEquals(0, persistCalls)
+    }
+
+    @Test
+    fun previousDayCacheIsRejectedWhenTodayCannotBeFetched() = runBlocking {
+        val location = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val yesterday = PrayerTimesCacheSnapshot(
+            locationKey = location,
+            dateKey = "2026-12-15",
+            fetchedAtEpochMillis = 1_797_379_200_000L,
+            prayerTimes = samplePrayerTimes()
+        )
+        val result = PrayerTimesHomeSupport.refresh(
+            cacheContent = PrayerTimesHomeSupport.encode(yesterday),
+            locationKey = location,
+            dateKey = "2026-12-16",
+            fetchPrayerTimes = { throw IllegalStateException("network unavailable") },
+            persistCache = { throw AssertionError("must not save on failure") }
+        )
+
+        assertEquals(PrayerTimesAvailability.UNAVAILABLE, result.availability)
+        assertNull(result.snapshot)
+        assertTrue(result.errorMessage?.contains("لا يوجد سجل صالح") == true)
+    }
+
+    @Test
+    fun corruptCacheReturnsUnavailableWhenNoFreshDataCanBeFetched() = runBlocking {
+        val location = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val result = PrayerTimesHomeSupport.refresh(
+            cacheContent = "{not-json",
+            locationKey = location,
+            dateKey = "2026-12-16",
+            fetchPrayerTimes = { throw IllegalStateException("network unavailable") },
+            persistCache = { throw AssertionError("must not save on failure") }
+        )
+
+        assertEquals(PrayerTimesAvailability.UNAVAILABLE, result.availability)
+        assertNull(result.snapshot)
+    }
+
+    @Test
+    fun changingCityDoesNotReplacePreviousCacheUntilNewFetchSucceeds() = runBlocking {
+        val cairoKey = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val alexandriaKey = PrayerTimesHomeSupport.locationKey("الإسكندرية", "alexandria", 31.2001, 29.9187)
+        val previousCityRecord = PrayerTimesCacheSnapshot(
+            locationKey = cairoKey,
+            dateKey = "2026-12-16",
+            fetchedAtEpochMillis = 1_797_465_600_000L,
+            prayerTimes = samplePrayerTimes()
+        )
+        val originalContent = PrayerTimesHomeSupport.encode(previousCityRecord)
+        var persistedContent = originalContent
+
+        val result = PrayerTimesHomeSupport.refresh(
+            cacheContent = persistedContent,
+            locationKey = alexandriaKey,
+            dateKey = "2026-12-16",
+            fetchPrayerTimes = { throw IllegalStateException("network unavailable") },
+            persistCache = { persistedContent = it }
+        )
+
+        assertEquals(PrayerTimesAvailability.UNAVAILABLE, result.availability)
+        assertEquals(originalContent, persistedContent)
+        assertEquals(cairoKey, PrayerTimesHomeSupport.decode(persistedContent)?.locationKey)
+        assertFalse(PrayerTimesHomeSupport.decode(persistedContent)?.isFor(alexandriaKey, "2026-12-16") == true)
+    }
+
+    @Test
+    fun CairoMidnightStartsANewFetchForTheNewDay() {
+        val location = PrayerTimesHomeSupport.locationKey("القاهرة", "cairo", 30.0444, 31.2357)
+        val utc = TimeZone.getTimeZone("UTC")
+        val beforeCairoMidnight = Calendar.getInstance(utc).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 15, 21, 59, 59)
+        }.timeInMillis
+        val atCairoMidnight = Calendar.getInstance(utc).apply {
+            clear()
+            set(2026, Calendar.DECEMBER, 15, 22, 0, 0)
+        }.timeInMillis
+        val dates = listOf(
+            PrayerTimesHomeSupport.dateKey(beforeCairoMidnight),
+            PrayerTimesHomeSupport.dateKey(beforeCairoMidnight),
+            PrayerTimesHomeSupport.dateKey(atCairoMidnight),
+            PrayerTimesHomeSupport.dateKey(atCairoMidnight)
+        )
+        var lastRequestKey: String? = null
+        var fetchCalls = 0
+        val requestedDates = mutableListOf<String>()
+
+        for (dateKey in dates) {
+            val requestKey = PrayerTimesHomeSupport.requestKey(location, dateKey, refreshCount = 0)
+            if (PrayerTimesHomeSupport.shouldStartRequest(lastRequestKey, requestKey)) {
+                lastRequestKey = requestKey
+                fetchCalls++
+                requestedDates += dateKey
+            }
+        }
+
+        assertEquals(2, fetchCalls)
+        assertEquals(listOf("2026-12-15", "2026-12-16"), requestedDates)
     }
 
     private fun samplePrayerTimes(

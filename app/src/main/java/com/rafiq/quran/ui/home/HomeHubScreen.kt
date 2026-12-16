@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerTimesHomeSupport
+import com.rafiq.quran.data.PrayerTimesAvailability
 import com.rafiq.quran.ui.theme.QuranPalette
 import com.rafiq.quran.ui.theme.quranPalette
 import java.util.Calendar
@@ -158,6 +159,8 @@ fun HomeHubScreen(
     prayerLoading: Boolean,
     prayerSourceLabel: String?,
     prayerDataStatus: String?,
+    prayerDataState: PrayerTimesAvailability,
+    prayerErrorMessage: String?,
     lastRead: HomeLastRead?,
     ayah: HomeSection<HomeAyah>,
     dhikr: HomeSection<HomeDhikr>,
@@ -202,6 +205,8 @@ fun HomeHubScreen(
                         loading = prayerLoading,
                         sourceLabel = prayerSourceLabel,
                         dataStatus = prayerDataStatus,
+                        dataState = prayerDataState,
+                        errorMessage = prayerErrorMessage,
                         locationLabel = locationLabel,
                         onClick = onPrayerCard
                     )
@@ -411,6 +416,8 @@ private fun PrayerSummaryCard(
     loading: Boolean,
     sourceLabel: String?,
     dataStatus: String?,
+    dataState: PrayerTimesAvailability,
+    errorMessage: String?,
     locationLabel: String?,
     onClick: () -> Unit
 ) {
@@ -512,6 +519,19 @@ private fun PrayerSummaryCard(
             }
         }
 
+        Text(
+            when (dataState) {
+                PrayerTimesAvailability.FRESH -> "Fresh • تم جلب المواقيت من المصدر."
+                PrayerTimesAvailability.CACHED -> "Cached • بيانات مخزنة وليست تحديثًا مباشرًا."
+                PrayerTimesAvailability.UNAVAILABLE -> "Unavailable • لا توجد بيانات صالحة حاليًا."
+            },
+            color = palette.muted,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth()
+        )
+
         if (prayers.isNotEmpty()) {
             sourceLabel?.let {
                 Text(
@@ -522,15 +542,24 @@ private fun PrayerSummaryCard(
                     modifier = Modifier.fillMaxWidth()
                 )
             }
-            dataStatus?.let {
-                Text(
-                    it,
-                    color = palette.muted,
-                    style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+        }
+        dataStatus?.let {
+            Text(
+                it,
+                color = palette.muted,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        errorMessage?.let {
+            Text(
+                it,
+                color = palette.gold,
+                style = MaterialTheme.typography.labelSmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Button(

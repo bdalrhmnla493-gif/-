@@ -103,7 +103,7 @@ import com.rafiq.quran.data.CurrentWeather
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerWeatherRepository
 import com.rafiq.quran.data.PrayerTimesHomeSupport
-import com.rafiq.quran.data.PrayerTimesCacheSnapshot
+import com.rafiq.quran.data.PrayerTimesAvailability
 import com.rafiq.quran.data.DailyAyahRecord
 import com.rafiq.quran.data.DailyAyahContent
 import com.rafiq.quran.data.QuranReferenceResolver
@@ -286,6 +286,7 @@ fun RafiqApp() {
         var prayerLoading by remember { mutableStateOf(false) }
         var prayerError by remember { mutableStateOf<String?>(null) }
         var prayerDataStatus by remember { mutableStateOf<String?>(null) }
+        var prayerDataState by remember { mutableStateOf(PrayerTimesAvailability.UNAVAILABLE) }
         var prayerRefreshCount by remember { mutableIntStateOf(0) }
         var lastPrayerRequestKey by remember { mutableStateOf<String?>(null) }
 
@@ -300,37 +301,57 @@ fun RafiqApp() {
             if (tab == AppTab.HOME || tab == AppTab.PRAYER) {
                 val locationKey = activePrayerLocationKey
                 if (selectedLatitude != null && selectedLongitude != null && locationKey != null) {
-                    val cachedSnapshot = PrayerTimesHomeSupport.decode(preferences[PrayerTimesCacheKey])
+                    val storedCache = preferences[PrayerTimesCacheKey]
+                    val cachedSnapshot = PrayerTimesHomeSupport.decode(storedCache)
                         ?.takeIf { it.isFor(locationKey, todayPrayerDateKey) }
-                    val requestKey = "${locationKey}|${todayPrayerDateKey}|${prayerRefreshCount}"
-                    if (lastPrayerRequestKey != requestKey) {
+                    val requestKey = PrayerTimesHomeSupport.requestKey(
+                        locationKey,
+                        todayPrayerDateKey,
+                        prayerRefreshCount
+                    )
+                    if (PrayerTimesHomeSupport.shouldStartRequest(lastPrayerRequestKey, requestKey)) {
                         lastPrayerRequestKey = requestKey
                         prayerLoading = true
                         prayerError = null
                         prayerTimes = cachedSnapshot?.prayerTimes
-                        prayerDataStatus = cachedSnapshot?.let {
-                            "بيانات محفوظة لهذا اليوم والمدينة (ليست تحديثًا مباشرًا) • آخر تحديث: " +
-                                PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis)
+                        prayerDataState = if (cachedSnapshot != null) {
+                            PrayerTimesAvailability.CACHED
+                        } else {
+                            PrayerTimesAvailability.UNAVAILABLE
                         }
+                        prayerDataStatus = cachedSnapshot?.let {
+                            "آخر تحديث محفوظ: " + PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis) +
+                                " • بيانات مخزنة وليست تحديثًا مباشرًا."
+                        } ?: "لا يوجد سجل مخزن صالح لهذا اليوم والمدينة."
                         currentWeather = null
                         var completed = false
                         try {
                             val results = coroutineScope {
                                 val prayerTask = async {
-                                    try {
-                                        Result.success(
-                                            PrayerWeatherRepository.fetchPrayerTimes(selectedLatitude, selectedLongitude)
-                                        )
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Exception) {
-                                        Result.failure(error)
-                                    }
+                                    PrayerTimesHomeSupport.refresh(
+                                        cacheContent = storedCache,
+                                        locationKey = locationKey,
+                                        dateKey = todayPrayerDateKey,
+                                        fetchPrayerTimes = {
+                                            PrayerWeatherRepository.fetchPrayerTimes(
+                                                selectedLatitude,
+                                                selectedLongitude
+                                            )
+                                        },
+                                        persistCache = { encoded ->
+                                            context.rafiqDataStore.edit {
+                                                it[PrayerTimesCacheKey] = encoded
+                                            }
+                                        }
+                                    )
                                 }
                                 val weatherTask = async {
                                     try {
                                         Result.success(
-                                            PrayerWeatherRepository.fetchCurrentWeather(selectedLatitude, selectedLongitude)
+                                            PrayerWeatherRepository.fetchCurrentWeather(
+                                                selectedLatitude,
+                                                selectedLongitude
+                                            )
                                         )
                                     } catch (error: CancellationException) {
                                         throw error
@@ -342,40 +363,23 @@ fun RafiqApp() {
                             }
                             val prayerResult = results.first
                             val weatherResult = results.second
-                            val freshPrayerTimes = prayerResult.getOrNull()
-                            if (freshPrayerTimes != null) {
-                                prayerTimes = freshPrayerTimes
-                                val fetchedAt = System.currentTimeMillis()
-                                prayerDataStatus = "آخر تحديث من ${freshPrayerTimes.sourceName}: " +
-                                    PrayerTimesHomeSupport.formatLastUpdated(fetchedAt)
-                                val snapshot = PrayerTimesCacheSnapshot(
-                                    locationKey = locationKey,
-                                    dateKey = todayPrayerDateKey,
-                                    fetchedAtEpochMillis = fetchedAt,
-                                    prayerTimes = freshPrayerTimes
-                                )
-                                try {
-                                    context.rafiqDataStore.edit {
-                                        it[PrayerTimesCacheKey] = PrayerTimesHomeSupport.encode(snapshot)
-                                    }
-                                } catch (error: CancellationException) {
-                                    throw error
-                                } catch (_: Exception) {
-                                    // Keep the fresh result available in memory if local persistence fails.
-                                }
-                            } else {
-                                prayerTimes = cachedSnapshot?.prayerTimes
-                                prayerDataStatus = cachedSnapshot?.let {
-                                    "بيانات محفوظة لهذا اليوم والمدينة (ليست تحديثًا مباشرًا) • آخر تحديث: " +
+                            prayerTimes = prayerResult.snapshot?.prayerTimes
+                            prayerDataState = prayerResult.availability
+                            prayerDataStatus = when (prayerResult.availability) {
+                                PrayerTimesAvailability.FRESH -> prayerResult.snapshot?.let {
+                                    "آخر جلب من المصدر: " +
                                         PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis)
-                                }
+                                } ?: "تم جلب المواقيت من المصدر."
+                                PrayerTimesAvailability.CACHED -> prayerResult.snapshot?.let {
+                                    "آخر تحديث محفوظ: " +
+                                        PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis) +
+                                        " • بيانات مخزنة وليست تحديثًا مباشرًا."
+                                } ?: "لا يوجد سجل مخزن صالح لهذا اليوم والمدينة."
+                                PrayerTimesAvailability.UNAVAILABLE ->
+                                    "لا توجد مواقيت صالحة لهذا اليوم والمدينة."
                             }
+                            prayerError = prayerResult.errorMessage
                             currentWeather = weatherResult.getOrNull()
-                            prayerError = if (prayerResult.isFailure) {
-                                "تعذر تحديث مواقيت الصلاة من المصدر."
-                            } else {
-                                null
-                            }
                             completed = true
                         } finally {
                             prayerLoading = false
@@ -385,7 +389,8 @@ fun RafiqApp() {
                 } else {
                     prayerTimes = null
                     currentWeather = null
-                    prayerDataStatus = null
+                    prayerDataState = PrayerTimesAvailability.UNAVAILABLE
+                    prayerDataStatus = "اختر مدينة صحيحة لعرض مواقيت الصلاة."
                     prayerError = null
                     lastPrayerRequestKey = null
                 }
@@ -561,6 +566,8 @@ fun RafiqApp() {
                             prayerLoading = prayerLoading,
                             prayerSourceLabel = prayerSourceLabel,
                             prayerDataStatus = prayerDataStatus,
+                            prayerDataState = prayerDataState,
+                            prayerErrorMessage = prayerError,
                             lastRead = lastRead,
                             ayah = ayahState,
                             dhikr = HomeSection.Unavailable,

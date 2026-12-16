@@ -25,6 +25,18 @@ data class NextPrayerSchedule(
     val remainingMillis: Long
 )
 
+enum class PrayerTimesAvailability {
+    FRESH,
+    CACHED,
+    UNAVAILABLE
+}
+
+data class PrayerTimesRefreshResult(
+    val snapshot: PrayerTimesCacheSnapshot?,
+    val availability: PrayerTimesAvailability,
+    val errorMessage: String? = null
+)
+
 /**
  * HOME-002 support: exact-city/day cache identity and timezone-aware next-prayer calculation.
  * This class does not calculate prayer times; it only uses validated times returned by the provider.
@@ -100,6 +112,67 @@ object PrayerTimesHomeSupport {
         val remaining = nextFajr.timeInMillis - nowMillis
         if (remaining <= 0L) return null
         return NextPrayerSchedule("الفجر", times.fajr, remaining)
+    }
+
+    fun requestKey(locationKey: String, dateKey: String, refreshCount: Int): String =
+        "$locationKey|$dateKey|$refreshCount"
+
+    fun shouldStartRequest(lastRequestKey: String?, currentRequestKey: String): Boolean =
+        currentRequestKey.isNotBlank() && lastRequestKey != currentRequestKey
+
+    /**
+     * Fetches this exact city/day, uses only a matching cache on failure, and writes only
+     * after a successful provider response. A failed city change never clears the old record.
+     */
+    suspend fun refresh(
+        cacheContent: String?,
+        locationKey: String,
+        dateKey: String,
+        fetchPrayerTimes: suspend () -> PrayerTimes,
+        persistCache: suspend (String) -> Unit,
+        nowMillis: () -> Long = { System.currentTimeMillis() }
+    ): PrayerTimesRefreshResult {
+        val cachedSnapshot = decode(cacheContent)?.takeIf { it.isFor(locationKey, dateKey) }
+        val fetchedTimes = try {
+            fetchPrayerTimes()
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            return PrayerTimesRefreshResult(
+                snapshot = cachedSnapshot,
+                availability = if (cachedSnapshot != null) {
+                    PrayerTimesAvailability.CACHED
+                } else {
+                    PrayerTimesAvailability.UNAVAILABLE
+                },
+                errorMessage = if (cachedSnapshot != null) {
+                    "تعذر التحديث؛ المعروض بيانات مخزنة وليست تحديثًا مباشرًا."
+                } else {
+                    "تعذر تحديث المواقيت ولا يوجد سجل صالح لهذا اليوم والمدينة."
+                }
+            )
+        }
+
+        val snapshot = PrayerTimesCacheSnapshot(
+            locationKey = locationKey,
+            dateKey = dateKey,
+            fetchedAtEpochMillis = nowMillis(),
+            prayerTimes = fetchedTimes
+        )
+        val persistenceError = try {
+            persistCache(encode(snapshot))
+            null
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            "تم جلب المواقيت، لكن تعذر حفظ نسخة محلية منها."
+        }
+
+        return PrayerTimesRefreshResult(
+            snapshot = snapshot,
+            availability = PrayerTimesAvailability.FRESH,
+            errorMessage = persistenceError
+        )
     }
 
     fun formatLastUpdated(epochMillis: Long, timeZoneId: String = EGYPT_TIME_ZONE_ID): String =
