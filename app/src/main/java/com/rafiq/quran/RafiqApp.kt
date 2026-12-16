@@ -102,6 +102,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.rafiq.quran.data.CurrentWeather
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerWeatherRepository
+import com.rafiq.quran.data.PrayerTimesHomeSupport
+import com.rafiq.quran.data.PrayerTimesCacheSnapshot
 import com.rafiq.quran.data.DailyAyahRecord
 import com.rafiq.quran.data.DailyAyahContent
 import com.rafiq.quran.data.QuranReferenceResolver
@@ -183,6 +185,7 @@ private val SelectedLocationNameKey = stringPreferencesKey("selected_location_na
 private val SelectedGovernorateIdKey = stringPreferencesKey("selected_governorate_id")
 private val SelectedLatitudeKey = stringPreferencesKey("selected_location_latitude")
 private val SelectedLongitudeKey = stringPreferencesKey("selected_location_longitude")
+private val PrayerTimesCacheKey = stringPreferencesKey("prayer_times_cache_v1")
 
 private val dhikrPhrases = listOf(
     "سُبْحَانَ اللَّهِ",
@@ -255,25 +258,60 @@ fun RafiqApp() {
         val selectedLatitude = preferences[SelectedLatitudeKey]?.toDoubleOrNull()
         val selectedLongitude = preferences[SelectedLongitudeKey]?.toDoubleOrNull()
 
+        var prayerClockMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(tab) {
+            if (tab == AppTab.HOME || tab == AppTab.PRAYER) {
+                while (true) {
+                    prayerClockMillis = System.currentTimeMillis()
+                    kotlinx.coroutines.delay(15_000)
+                }
+            }
+        }
+        val todayPrayerDateKey = PrayerTimesHomeSupport.dateKey(prayerClockMillis)
+        val activePrayerLocationKey = if (selectedLatitude != null && selectedLongitude != null) {
+            runCatching {
+                PrayerTimesHomeSupport.locationKey(
+                    savedLocationName,
+                    savedGovernorateId,
+                    selectedLatitude,
+                    selectedLongitude
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+
         var prayerTimes by remember { mutableStateOf<PrayerTimes?>(null) }
         var currentWeather by remember { mutableStateOf<CurrentWeather?>(null) }
         var prayerLoading by remember { mutableStateOf(false) }
         var prayerError by remember { mutableStateOf<String?>(null) }
+        var prayerDataStatus by remember { mutableStateOf<String?>(null) }
         var prayerRefreshCount by remember { mutableIntStateOf(0) }
         var lastPrayerRequestKey by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(tab, selectedLatitude, selectedLongitude, prayerRefreshCount) {
+        LaunchedEffect(
+            tab,
+            activePrayerLocationKey,
+            selectedLatitude,
+            selectedLongitude,
+            prayerRefreshCount,
+            todayPrayerDateKey
+        ) {
             if (tab == AppTab.HOME || tab == AppTab.PRAYER) {
-                if (selectedLatitude != null && selectedLongitude != null) {
-                    val todayKey = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
-                        timeZone = TimeZone.getTimeZone("Africa/Cairo")
-                    }.format(Date())
-                    val requestKey = "$selectedLatitude|$selectedLongitude|$todayKey|$prayerRefreshCount"
+                val locationKey = activePrayerLocationKey
+                if (selectedLatitude != null && selectedLongitude != null && locationKey != null) {
+                    val cachedSnapshot = PrayerTimesHomeSupport.decode(preferences[PrayerTimesCacheKey])
+                        ?.takeIf { it.isFor(locationKey, todayPrayerDateKey) }
+                    val requestKey = "${locationKey}|${todayPrayerDateKey}|${prayerRefreshCount}"
                     if (lastPrayerRequestKey != requestKey) {
                         lastPrayerRequestKey = requestKey
                         prayerLoading = true
                         prayerError = null
-                        prayerTimes = null
+                        prayerTimes = cachedSnapshot?.prayerTimes
+                        prayerDataStatus = cachedSnapshot?.let {
+                            "بيانات محفوظة لهذا اليوم والمدينة (ليست تحديثًا مباشرًا) • آخر تحديث: " +
+                                PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis)
+                        }
                         currentWeather = null
                         var completed = false
                         try {
@@ -304,14 +342,39 @@ fun RafiqApp() {
                             }
                             val prayerResult = results.first
                             val weatherResult = results.second
-                            prayerTimes = prayerResult.getOrNull()
+                            val freshPrayerTimes = prayerResult.getOrNull()
+                            if (freshPrayerTimes != null) {
+                                prayerTimes = freshPrayerTimes
+                                val fetchedAt = System.currentTimeMillis()
+                                prayerDataStatus = "آخر تحديث من ${freshPrayerTimes.sourceName}: " +
+                                    PrayerTimesHomeSupport.formatLastUpdated(fetchedAt)
+                                val snapshot = PrayerTimesCacheSnapshot(
+                                    locationKey = locationKey,
+                                    dateKey = todayPrayerDateKey,
+                                    fetchedAtEpochMillis = fetchedAt,
+                                    prayerTimes = freshPrayerTimes
+                                )
+                                try {
+                                    context.rafiqDataStore.edit {
+                                        it[PrayerTimesCacheKey] = PrayerTimesHomeSupport.encode(snapshot)
+                                    }
+                                } catch (error: CancellationException) {
+                                    throw error
+                                } catch (_: Exception) {
+                                    // Keep the fresh result available in memory if local persistence fails.
+                                }
+                            } else {
+                                prayerTimes = cachedSnapshot?.prayerTimes
+                                prayerDataStatus = cachedSnapshot?.let {
+                                    "بيانات محفوظة لهذا اليوم والمدينة (ليست تحديثًا مباشرًا) • آخر تحديث: " +
+                                        PrayerTimesHomeSupport.formatLastUpdated(it.fetchedAtEpochMillis)
+                                }
+                            }
                             currentWeather = weatherResult.getOrNull()
-                            prayerError = when {
-                                prayerResult.isFailure ->
-                                    "تعذر تحميل مواقيت الصلاة. تحقق من الإنترنت ثم حاول التحديث."
-                                weatherResult.isFailure ->
-                                    "تم تحميل المواقيت، لكن الطقس غير متاح حاليًا."
-                                else -> null
+                            prayerError = if (prayerResult.isFailure) {
+                                "تعذر تحديث مواقيت الصلاة من المصدر."
+                            } else {
+                                null
                             }
                             completed = true
                         } finally {
@@ -322,7 +385,9 @@ fun RafiqApp() {
                 } else {
                     prayerTimes = null
                     currentWeather = null
+                    prayerDataStatus = null
                     prayerError = null
+                    lastPrayerRequestKey = null
                 }
             }
         }
@@ -481,6 +546,10 @@ fun RafiqApp() {
                                 HomePrayer("العشاء", times.isha, nextPrayer?.name == "العشاء")
                             )
                         } ?: emptyList()
+                        val prayerSourceLabel = prayerTimes?.let { times ->
+                            val methodLabel = times.calculationMethodId?.let { " · طريقة الحساب $it" }.orEmpty()
+                            "المصدر: ${times.sourceName}$methodLabel"
+                        }
 
                         HomeHubScreen(
                             hijriText = hijriText,
@@ -490,6 +559,8 @@ fun RafiqApp() {
                             nextPrayer = nextPrayer,
                             prayers = prayers,
                             prayerLoading = prayerLoading,
+                            prayerSourceLabel = prayerSourceLabel,
+                            prayerDataStatus = prayerDataStatus,
                             lastRead = lastRead,
                             ayah = ayahState,
                             dhikr = HomeSection.Unavailable,
@@ -633,6 +704,7 @@ fun RafiqApp() {
                         weather = currentWeather,
                         loading = prayerLoading,
                         errorMessage = prayerError,
+                        prayerDataStatus = prayerDataStatus,
                         onRefresh = { prayerRefreshCount++ },
                         onSaveLocation = { name, latitude, longitude, governorateId ->
                             scope.launch {

@@ -59,6 +59,7 @@ import com.rafiq.quran.data.EgyptAdministrativeArea
 import com.rafiq.quran.data.EgyptGovernorate
 import com.rafiq.quran.data.EgyptLocationsRepository
 import com.rafiq.quran.data.PrayerTimes
+import com.rafiq.quran.data.PrayerTimesHomeSupport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -353,6 +354,7 @@ fun PrayerPage(
     weather: CurrentWeather?,
     loading: Boolean,
     errorMessage: String?,
+    prayerDataStatus: String?,
     onRefresh: () -> Unit,
     onSaveLocation: (String, Double, Double, String) -> Unit
 ) {
@@ -497,9 +499,20 @@ fun PrayerPage(
                         Text("الفجر: ${prayerTimes.fajr}     الشروق: ${prayerTimes.sunrise}")
                         Text("الظهر: ${prayerTimes.dhuhr}     العصر: ${prayerTimes.asr}")
                         Text("المغرب: ${prayerTimes.maghrib}     العشاء: ${prayerTimes.isha}")
-                        Text("طريقة الحساب: الهيئة المصرية العامة للمساحة",
+                        val methodIdLabel = prayerTimes.calculationMethodId?.let { " · طريقة الحساب $it" }.orEmpty()
+                        Text("مصدر المواقيت: ${prayerTimes.sourceName}$methodIdLabel",
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             style = MaterialTheme.typography.bodySmall)
+                        prayerTimes.methodName.takeIf { it.isNotBlank() }?.let {
+                            Text("اسم طريقة الحساب: $it",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
+                        prayerDataStatus?.let {
+                            Text(it,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         prayerTimes.hijriDate?.let {
                             Text("التاريخ الهجري: $it", style = MaterialTheme.typography.bodySmall)
                         }
@@ -535,7 +548,7 @@ fun PrayerPage(
         }
         item {
             Text(
-                "طريقة الحساب: الهيئة المصرية العامة للمساحة (AlAdhan). الطقس: Open-Meteo. قد لا تتوفر البيانات عند انقطاع الإنترنت.",
+                "مصدر مواقيت الصلاة: AlAdhan API؛ اسم طريقة الحساب ومعرّفها من بيانات المصدر. الطقس: Open-Meteo.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelSmall
             )
@@ -661,41 +674,8 @@ private data class NextPrayerInfo(
 )
 
 private fun findNextPrayer(times: PrayerTimes, nowMillis: Long): NextPrayerInfo? {
-    val timeZone = TimeZone.getTimeZone(times.timezone)
-    val candidates = listOf(
-        "الفجر" to times.fajr,
-        "الظهر" to times.dhuhr,
-        "العصر" to times.asr,
-        "المغرب" to times.maghrib,
-        "العشاء" to times.isha
-    )
-    for ((name, time) in candidates) {
-        val pieces = time.split(":")
-        if (pieces.size != 2) continue
-        val hour = pieces[0].toIntOrNull() ?: continue
-        val minute = pieces[1].toIntOrNull() ?: continue
-        val candidate = Calendar.getInstance(timeZone).apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (candidate.timeInMillis > nowMillis) {
-            return NextPrayerInfo(name, time, candidate.timeInMillis - nowMillis)
-        }
-    }
-    val fajr = times.fajr.split(":")
-    if (fajr.size != 2) return null
-    val nextFajr = Calendar.getInstance(timeZone).apply {
-        timeInMillis = nowMillis
-        add(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, fajr[0].toInt())
-        set(Calendar.MINUTE, fajr[1].toInt())
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-    return NextPrayerInfo("الفجر", times.fajr, nextFajr.timeInMillis - nowMillis)
+    val next = PrayerTimesHomeSupport.findNextPrayer(times, nowMillis) ?: return null
+    return NextPrayerInfo(next.name, next.time, next.remainingMillis)
 }
 
 private fun formatCountdown(millis: Long): String {

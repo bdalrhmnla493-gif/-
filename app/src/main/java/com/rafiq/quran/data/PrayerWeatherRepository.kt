@@ -21,7 +21,9 @@ data class PrayerTimes(
     val isha: String,
     val hijriDate: String?,
     val timezone: String,
-    val methodName: String
+    val methodName: String,
+    val sourceName: String = "AlAdhan API",
+    val calculationMethodId: Int? = null
 )
 
 data class CurrentWeather(
@@ -33,6 +35,8 @@ data class CurrentWeather(
 }
 
 object PrayerWeatherRepository {
+    const val SOURCE_NAME = "AlAdhan API"
+
     suspend fun fetchPrayerTimes(latitude: Double, longitude: Double): PrayerTimes =
         withContext(Dispatchers.IO) {
             require(EgyptLocationsRepository.isValidCoordinates(latitude, longitude))
@@ -64,6 +68,7 @@ object PrayerWeatherRepository {
         val timings = data.getJSONObject("timings")
         val meta = data.optJSONObject("meta")
         val hijri = data.optJSONObject("date")?.optJSONObject("hijri")
+        val method = meta?.optJSONObject("method")
         val hijriMonth = hijri?.optJSONObject("month")?.optString("ar").orEmpty()
         val hijriDate = if (hijri != null && hijriMonth.isNotBlank()) {
             listOf(hijri.optString("day"), hijriMonth, hijri.optString("year"))
@@ -82,8 +87,10 @@ object PrayerWeatherRepository {
             isha = requireTime(timings, "Isha"),
             hijriDate = hijriDate,
             timezone = meta?.optString("timezone")?.takeIf { !it.isNullOrBlank() } ?: "Africa/Cairo",
-            methodName = meta?.optJSONObject("method")?.optString("name")
-                ?.takeIf { !it.isNullOrBlank() } ?: "الهيئة المصرية العامة للمساحة"
+            methodName = method?.optString("name")
+                ?.takeIf { !it.isNullOrBlank() } ?: "طريقة الحساب غير محددة",
+            sourceName = SOURCE_NAME,
+            calculationMethodId = method?.optInt("id", -1)?.takeIf { it >= 0 }
         )
     }
 

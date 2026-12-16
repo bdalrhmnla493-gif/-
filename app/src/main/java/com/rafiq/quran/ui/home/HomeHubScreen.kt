@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.rafiq.quran.data.PrayerTimes
+import com.rafiq.quran.data.PrayerTimesHomeSupport
 import com.rafiq.quran.ui.theme.QuranPalette
 import com.rafiq.quran.ui.theme.quranPalette
 import java.util.Calendar
@@ -142,46 +143,8 @@ fun formatCountdown(millis: Long): Triple<String, String, String> {
 
 /** تحديد الصلاة القادمة وفق المنطقة الزمنية المرفقة مع بيانات المواقيت. */
 fun findHomeNextPrayer(times: PrayerTimes, nowMillis: Long): HomeNextPrayer? {
-    val timeZone = TimeZone.getTimeZone(times.timezone)
-    val candidates = listOf(
-        "الفجر" to times.fajr,
-        "الظهر" to times.dhuhr,
-        "العصر" to times.asr,
-        "المغرب" to times.maghrib,
-        "العشاء" to times.isha
-    )
-    for ((name, time) in candidates) {
-        val pieces = time.split(":")
-        if (pieces.size != 2) continue
-        val hour = pieces[0].toIntOrNull() ?: continue
-        val minute = pieces[1].toIntOrNull() ?: continue
-        if (hour !in 0..23 || minute !in 0..59) continue
-        val candidate = Calendar.getInstance(timeZone).apply {
-            timeInMillis = nowMillis
-            set(Calendar.HOUR_OF_DAY, hour)
-            set(Calendar.MINUTE, minute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        if (candidate.timeInMillis > nowMillis) {
-            return HomeNextPrayer(name, time, candidate.timeInMillis - nowMillis)
-        }
-    }
-
-    val fajr = times.fajr.split(":")
-    if (fajr.size != 2) return null
-    val fajrHour = fajr[0].toIntOrNull() ?: return null
-    val fajrMinute = fajr[1].toIntOrNull() ?: return null
-    if (fajrHour !in 0..23 || fajrMinute !in 0..59) return null
-    val nextFajr = Calendar.getInstance(timeZone).apply {
-        timeInMillis = nowMillis
-        add(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, fajrHour)
-        set(Calendar.MINUTE, fajrMinute)
-        set(Calendar.SECOND, 0)
-        set(Calendar.MILLISECOND, 0)
-    }
-    return HomeNextPrayer("الفجر", times.fajr, nextFajr.timeInMillis - nowMillis)
+    val next = PrayerTimesHomeSupport.findNextPrayer(times, nowMillis) ?: return null
+    return HomeNextPrayer(next.name, next.time, next.remainingMillis)
 }
 
 @Composable
@@ -193,6 +156,8 @@ fun HomeHubScreen(
     nextPrayer: HomeNextPrayer?,
     prayers: List<HomePrayer>,
     prayerLoading: Boolean,
+    prayerSourceLabel: String?,
+    prayerDataStatus: String?,
     lastRead: HomeLastRead?,
     ayah: HomeSection<HomeAyah>,
     dhikr: HomeSection<HomeDhikr>,
@@ -235,6 +200,8 @@ fun HomeHubScreen(
                         nextPrayer = nextPrayer,
                         prayers = prayers,
                         loading = prayerLoading,
+                        sourceLabel = prayerSourceLabel,
+                        dataStatus = prayerDataStatus,
                         locationLabel = locationLabel,
                         onClick = onPrayerCard
                     )
@@ -442,6 +409,8 @@ private fun PrayerSummaryCard(
     nextPrayer: HomeNextPrayer?,
     prayers: List<HomePrayer>,
     loading: Boolean,
+    sourceLabel: String?,
+    dataStatus: String?,
     locationLabel: String?,
     onClick: () -> Unit
 ) {
@@ -544,13 +513,24 @@ private fun PrayerSummaryCard(
         }
 
         if (prayers.isNotEmpty()) {
-            Text(
-                "المصدر الحالي: AlAdhan API · طريقة الحساب 5",
-                color = palette.muted,
-                style = MaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth()
-            )
+            sourceLabel?.let {
+                Text(
+                    it,
+                    color = palette.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            dataStatus?.let {
+                Text(
+                    it,
+                    color = palette.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Button(
