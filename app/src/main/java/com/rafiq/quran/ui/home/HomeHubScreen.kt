@@ -3,6 +3,7 @@ package com.rafiq.quran.ui.home
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +72,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.painterResource
+import com.rafiq.quran.R
 import com.rafiq.quran.data.PrayerTimes
 import com.rafiq.quran.data.PrayerTimesHomeSupport
 import com.rafiq.quran.data.PrayerTimesAvailability
@@ -267,47 +271,22 @@ private fun HomeHero(
         modifier = Modifier
             .fillMaxWidth()
             .height(222.dp)
-            .background(Brush.verticalGradient(listOf(HeroTop, HeroBottom)))
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val skyline = Color(0xFFF3E4C7).copy(alpha = 0.13f)
-            val baseY = h * 0.98f
-
-            // هندسة مسجد زخرفية خفيفة، مرسومة محليًا دون صورة غير موثقة الترخيص.
-            drawRect(skyline, Offset(w * 0.18f, baseY - h * 0.20f), Size(w * 0.64f, h * 0.20f))
-            drawCircle(skyline, w * 0.095f, Offset(w * 0.50f, baseY - h * 0.20f))
-            drawCircle(HeroTop, w * 0.095f, Offset(w * 0.50f, baseY - h * 0.26f))
-            drawCircle(skyline, w * 0.055f, Offset(w * 0.31f, baseY - h * 0.16f))
-            drawCircle(skyline, w * 0.055f, Offset(w * 0.69f, baseY - h * 0.16f))
-
-            listOf(0.22f, 0.78f).forEach { x ->
-                val mx = w * x
-                drawRoundRect(
-                    skyline,
-                    Offset(mx - 5.dp.toPx(), baseY - h * 0.56f),
-                    Size(10.dp.toPx(), h * 0.56f),
-                    CornerRadius(5.dp.toPx())
-                )
-                drawCircle(skyline, 6.dp.toPx(), Offset(mx, baseY - h * 0.58f))
-                drawLine(
-                    HeroGold.copy(alpha = 0.42f),
-                    Offset(mx, baseY - h * 0.65f),
-                    Offset(mx, baseY - h * 0.58f),
-                    1.dp.toPx()
-                )
-            }
-
-            // نجوم صغيرة وهلال زخرفي.
-            listOf(0.08f to 0.28f, 0.16f to 0.12f, 0.62f to 0.20f, 0.90f to 0.30f).forEach { (x, y) ->
-                drawCircle(HeroGold.copy(alpha = 0.58f), 1.5.dp.toPx(), Offset(w * x, h * y))
-            }
-            val cx = w * 0.82f
-            val cy = h * 0.29f
-            drawCircle(HeroGold.copy(alpha = 0.92f), 17.dp.toPx(), Offset(cx, cy))
-            drawCircle(HeroTop, 15.dp.toPx(), Offset(cx + 8.dp.toPx(), cy - 4.dp.toPx()))
-        }
+        Image(
+            painter = painterResource(id = R.drawable.kaaba_home_header),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        // طبقة تدرّج داكنة تحافظ على وضوح العنوان والأزرار فوق الصورة.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Brush.verticalGradient(listOf(
+                    HeroTop.copy(alpha = 0.76f),
+                    HeroBottom.copy(alpha = 0.70f)
+                )))
+        )
 
         Column(
             modifier = Modifier.align(Alignment.TopCenter).padding(top = 15.dp),

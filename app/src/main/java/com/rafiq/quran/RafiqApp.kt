@@ -137,6 +137,7 @@ import com.rafiq.quran.ui.search.SearchResultItem
 import com.rafiq.quran.ui.search.SearchViewModel
 import com.rafiq.quran.ui.search.SearchViewModelFactory
 import com.rafiq.quran.ui.home.HomeAyah
+import com.rafiq.quran.ui.home.HomeDhikr
 import com.rafiq.quran.ui.home.HomeHubScreen
 import com.rafiq.quran.ui.home.HomeLastRead
 import com.rafiq.quran.ui.home.HomeNextPrayer
@@ -253,6 +254,11 @@ fun RafiqApp() {
         } else {
             SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         }
+        val cairoDayOfYear = Calendar.getInstance(
+            TimeZone.getTimeZone("Africa/Cairo"),
+            Locale("ar", "EG")
+        ).get(Calendar.DAY_OF_YEAR)
+        val dailyDhikr = dhikrPhrases[(cairoDayOfYear - 1) % dhikrPhrases.size]
         val savedLocationName = preferences[SelectedLocationNameKey] ?: ""
         val savedGovernorateId = preferences[SelectedGovernorateIdKey] ?: ""
         val selectedLatitude = preferences[SelectedLatitudeKey]?.toDoubleOrNull()
@@ -570,7 +576,12 @@ fun RafiqApp() {
                             prayerErrorMessage = prayerError,
                             lastRead = lastRead,
                             ayah = ayahState,
-                            dhikr = HomeSection.Unavailable,
+                            dhikr = HomeSection.Ready(
+                                HomeDhikr(
+                                    text = dailyDhikr,
+                                    source = "ذكر عام من قائمة محلية؛ ليس حديثًا"
+                                )
+                            ),
                             onNotifications = { infoMessage = "الإشعارات" },
                             onSettings = { tab = AppTab.MORE },
                             onPrayerCard = { tab = AppTab.PRAYER },
@@ -596,7 +607,10 @@ fun RafiqApp() {
                             },
                             onOpenAzkar = { tab = AppTab.ADHKAR },
                             onOpenTasbeeh = { tab = AppTab.TASBEEH },
-                            onCopyDhikr = {}
+                            onCopyDhikr = { item ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                clipboard?.setPrimaryClip(ClipData.newPlainText("ذكر اليوم", item.text))
+                            }
                         )
                     }
                     AppTab.QURAN -> QuranPage(
